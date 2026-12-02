@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 250" width="420" height="250" font-family="DejaVu Sans Mono, Consolas, monospace" xml:space="preserve">
+<rect x="0" y="0" width="420" height="250" rx="18" fill="#2b2f36"/>
+<rect x="18" y="18" width="384" height="192" fill="#05070a"/>
+<g fill="#9fe7ff">
+<rect x="18" y="18" width="384" height="30" fill="#9fe7ff"/>
+<text x="28" y="40" font-size="18" fill="#05070a" font-weight="bold">An: Kira-02</text>
+<text x="28" y="82" font-size="17" >Bin&#160;gleich&#160;am&#160;Tref</text><rect x="214" y="68" width="9" height="20"/><text x="28" y="110" font-size="17" >fpunkt</text><line x1="18" y1="150" x2="402" y2="150" stroke="#9fe7ff" /><text x="28" y="174" font-size="15" >Abc&#160;&#160;|&#160;&#160;7:&#160;p&#160;q&#160;r&#160;s</text><text x="28" y="198" font-size="14" >[OK]&#160;Senden&#160;&#160;[DEL]&#160;löschen</text>
+</g>
+<text x="210" y="236" font-size="13" fill="#aab" text-anchor="middle">Entwurf – Nachricht schreiben (T9)</text>
+</svg>

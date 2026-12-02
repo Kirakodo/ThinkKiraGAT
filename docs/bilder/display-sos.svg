@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 250" width="420" height="250" font-family="DejaVu Sans Mono, Consolas, monospace" xml:space="preserve">
+<rect x="0" y="0" width="420" height="250" rx="18" fill="#2b2f36"/>
+<rect x="18" y="18" width="384" height="192" fill="#05070a"/>
+<g fill="#9fe7ff">
+<rect x="18" y="18" width="384" height="30" fill="#9fe7ff"/>
+<text x="28" y="40" font-size="18" fill="#05070a" font-weight="bold">!! SOS AKTIV !!</text>
+<text x="28" y="84" font-size="17" >Sende&#160;Position&#160;an&#160;alle</text><text x="28" y="112" font-size="17" >Geräte,&#160;alle&#160;30&#160;s</text><text x="28" y="140" font-size="17" >52,5200&#160;N&#160;&#160;13,4050&#160;E</text><text x="28" y="168" font-size="17" >Gesendet:&#160;3x</text><text x="28" y="198" font-size="14" >Zurück&#160;3&#160;s&#160;halten&#160;=&#160;Ende</text>
+</g>
+<text x="210" y="236" font-size="13" fill="#aab" text-anchor="middle">Entwurf – SOS</text>
+</svg>

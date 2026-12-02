@@ -22,14 +22,68 @@ Versionen: `0.<Phase>.<Fix>`. 1.0.0 kommt, wenn alles stabil läuft.
 
 Weil das Gerät kein WLAN hat, gibt es **kein Update per WLAN**. Updates laufen per USB (UF2) oder Bluetooth (BLE-OTA).
 
-## Geplant für 0.1.0
+## Funktionen (geplant)
 
-- Eigener Build mit PlatformIO (Board `rak4631`), Kompilieren über GitHub Actions.
-- Display und T9-Tastatur laufen.
-- LoRa senden und empfangen.
-- Update per UF2 und BLE-OTA.
+Noch ist nichts davon fertig. Die Bilder sind Entwürfe, wie die Seiten auf dem 128×64-Display aussehen sollen.
 
-Weitere Phasen (GPS, Navigation, Nachrichten usw.) folgen danach.
+### Bedienung
+
+<img src="docs/bilder/tasten.svg" width="420" alt="Tastenbelegung">
+
+- **Steuerkreuz:** zwischen Seiten wechseln, in Listen blättern, Cursor bewegen.
+- **OK:** auswählen, Nachricht senden.
+- **Menü / Zurück:** Menü öffnen, eine Ebene zurück.
+- **DEL:** letztes Zeichen löschen.
+- **T9-Tasten:** Text tippen wie am alten Handy (mehrfach drücken), `*` Groß/klein, `#` Zahlen. Außerhalb von Textfeldern als Schnellwahl.
+
+### Startseite
+
+<img src="docs/bilder/display-start.svg" width="420" alt="Startseite">
+
+Uhrzeit, Akku, Funkband, Anzahl Knoten, neue Nachrichten und GPS-Empfang auf einen Blick.
+
+### Nachrichten mit T9
+
+<img src="docs/bilder/display-nachricht.svg" width="420" alt="Nachricht schreiben">
+
+Nachrichten direkt am Gerät schreiben, ohne Handy. An einen Knoten oder an alle. Die untere Zeile zeigt, welche Buchstaben auf der gedrückten Taste liegen. Schnellantworten liegen auf den Zifferntasten.
+
+### Knotenliste
+
+<img src="docs/bilder/display-knoten.svg" width="420" alt="Knotenliste">
+
+Alle Geräte in Funkreichweite mit Entfernung, Richtung, Signal (RSSI/SNR) und wann sie zuletzt gehört wurden.
+
+### Navigation
+
+<img src="docs/bilder/display-kompass.svg" width="420" alt="Navigation">
+
+Pfeil zum Ziel mit Entfernung und Richtung. Ziel kann ein Knoten oder ein gespeicherter Wegpunkt sein. Position kommt vom eingebauten GPS (L76K).
+
+### SOS
+
+<img src="docs/bilder/display-sos.svg" width="420" alt="SOS">
+
+Notruf mit Position an alle Geräte im Funknetz, wiederholt alle 30 s, bis er beendet wird. Empfängt ein ThinkKira ein SOS, bietet es an, dorthin zu navigieren.
+
+### Weiteres
+
+- **Energie:** Display-Abschaltung, GPS ein/aus, Sparprofile. Ziel: mehrere Tage Laufzeit.
+- **Sensor:** Temperatur und Luftdruck vom BMP280.
+- **Buzzer und LEDs:** Signal bei neuer Nachricht oder SOS.
+- **Bluetooth:** Einstellungen per Handy, Update per BLE-OTA.
+
+### Phasen
+
+| Version | Inhalt |
+|---|---|
+| 0.1.x | Build über GitHub, Display, T9-Tastatur, LoRa senden/empfangen, Update per UF2 und BLE |
+| 0.2.x | Nachrichten mit T9, Knotenliste |
+| 0.3.x | GPS, Navigation, Wegpunkte |
+| 0.4.x | SOS, Buzzer, LEDs, Energie sparen |
+| 0.5.x | Einstellungen per Bluetooth |
+
+Die Reihenfolge kann sich noch ändern.
 
 ## Flashen
 
