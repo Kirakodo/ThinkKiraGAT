@@ -1,0 +1,56 @@
+# ThinkKiraGAT v0.1.0 (in Arbeit)
+
+Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft), ein LoRa-Funkgerät mit T9-Tastatur.
+
+> **Stand: noch keine Firmware, noch kein Release.** Das Repo wird gerade aufgesetzt. Erste Version wird 0.1.0.
+
+Versionen: `0.<Phase>.<Fix>`. 1.0.0 kommt, wenn alles stabil läuft.
+
+## Gerät
+
+| Teil | Wert |
+|---|---|
+| MCU | Nordic nRF52840 (BLE 5, 1 MB Flash, 256 KB RAM), RAK4631-kompatibel |
+| Funk | Semtech SX1262, bis 30 dBm (1 W), EU868 oder US915 |
+| Display | 1,3" OLED 128×64, I²C |
+| Tastatur | T9 (12 Tasten), Steuerkreuz, OK, Funktionstasten |
+| GPS | Quectel L76K |
+| Sensor | BMP280 (Temperatur, Luftdruck) |
+| Akku | 2500 mAh, USB-C |
+| Sonstiges | Buzzer, Laser, LEDs |
+| WLAN | **keins** |
+
+Weil das Gerät kein WLAN hat, gibt es **kein Update per WLAN**. Updates laufen per USB (UF2) oder Bluetooth (BLE-OTA).
+
+## Geplant für 0.1.0
+
+- Eigener Build mit PlatformIO (Board `rak4631`), Kompilieren über GitHub Actions.
+- Display und T9-Tastatur laufen.
+- LoRa senden und empfangen.
+- Update per UF2 und BLE-OTA.
+
+Weitere Phasen (GPS, Navigation, Nachrichten usw.) folgen danach.
+
+## Flashen
+
+**Vorher: Original-Firmware sichern**
+1. Antenne anschrauben (nie ohne Antenne senden).
+2. Gerät per USB-C an den PC.
+3. Reset-Knopf im kleinen Loch neben USB-C **2× schnell drücken**. Ein Laufwerk erscheint.
+4. `CURRENT.UF2` vom Laufwerk auf den PC kopieren. Das ist die Sicherung.
+5. `INFO_UF2.TXT` öffnen und die Bootloader-Version notieren.
+
+**Per USB (UF2)**
+1. 2× Reset drücken, Laufwerk erscheint.
+2. `.uf2`-Datei auf das Laufwerk ziehen.
+3. Gerät startet von selbst neu.
+
+Zurück zum Original: genauso, nur mit der gesicherten `CURRENT.UF2`.
+
+**Per Bluetooth (BLE-OTA)**
+1. App „nRF Device Firmware Update“ (Nordic) oder „MTools BLE“ öffnen.
+2. Gerät wählen, DFU-`.zip` auswählen, starten.
+
+## Lizenz
+
+Folgt mit der ersten Firmware.
