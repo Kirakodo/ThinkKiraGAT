@@ -28,7 +28,7 @@ Noch ist nichts davon fertig. Die Bilder sind Entwürfe, wie die Seiten auf dem 
 
 ### Bedienung
 
-<img src="https://devsven.de/Content/bilder/ThinkKiraGAT/tasten.png" width="420" alt="Tastenbelegung">
+![Tastenbelegung](images/tasten.png)
 
 - **Steuerkreuz:** zwischen Seiten wechseln, in Listen blättern, Cursor bewegen.
 - **OK:** auswählen, Nachricht senden.
@@ -38,31 +38,31 @@ Noch ist nichts davon fertig. Die Bilder sind Entwürfe, wie die Seiten auf dem 
 
 ### Startseite
 
-<img src="https://devsven.de/Content/bilder/ThinkKiraGAT/display-start.png" width="420" alt="Startseite">
+![Startseite](images/display-start.png)
 
 Uhrzeit, Akku, Funkband, Anzahl Knoten, neue Nachrichten und GPS-Empfang auf einen Blick.
 
 ### Nachrichten mit T9
 
-<img src="https://devsven.de/Content/bilder/ThinkKiraGAT/display-nachricht.png" width="420" alt="Nachricht schreiben">
+![Nachricht schreiben](images/display-nachricht.png)
 
 Nachrichten direkt am Gerät schreiben, ohne Handy. An einen Knoten oder an alle. Die untere Zeile zeigt, welche Buchstaben auf der gedrückten Taste liegen. Schnellantworten liegen auf den Zifferntasten.
 
 ### Knotenliste
 
-<img src="https://devsven.de/Content/bilder/ThinkKiraGAT/display-knoten.png" width="420" alt="Knotenliste">
+![Knotenliste](images/display-knoten.png)
 
 Alle Geräte in Funkreichweite mit Entfernung, Richtung, Signal (RSSI/SNR) und wann sie zuletzt gehört wurden.
 
 ### Navigation
 
-<img src="https://devsven.de/Content/bilder/ThinkKiraGAT/display-kompass.png" width="420" alt="Navigation">
+![Navigation](images/display-kompass.png)
 
 Pfeil zum Ziel mit Entfernung und Richtung. Ziel kann ein Knoten oder ein gespeicherter Wegpunkt sein. Position kommt vom eingebauten GPS (L76K).
 
 ### SOS
 
-<img src="https://devsven.de/Content/bilder/ThinkKiraGAT/display-sos.png" width="420" alt="SOS">
+![SOS](images/display-sos.png)
 
 Notruf mit Position an alle Geräte im Funknetz, wiederholt alle 30 s, bis er beendet wird. Empfängt ein ThinkKira ein SOS, bietet es an, dorthin zu navigieren.
 
