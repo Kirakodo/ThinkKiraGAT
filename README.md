@@ -33,6 +33,10 @@ Per Bluetooth: App „nRF Device Firmware Update“, `thinkkira-gat-ota.zip` wä
 
 Das Gerät hat kein WLAN, daher kein Update per WLAN.
 
+## Konfigurator
+
+Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth: Name, Kanäle, Funk, GPS, Energie, Anzeige, Module, Schnellantworten, Sicherung.
+
 ## Designer
 
 Seiten, Startseite und Schnellantworten fürs 128×64-Display entwerfen, ohne Gerät. Übertragen aufs Gerät kommt später.

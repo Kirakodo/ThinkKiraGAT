@@ -1,6 +1,6 @@
 <?php
 // ThinkKira GAT562 – Firmware-Proxy für Loader und Designer auf devsven.de.
-// Holt Firmware, Loader und Designer serverseitig aus dem neuesten GitHub-Release, weil der Browser
+// Holt Firmware, Loader, Konfigurator und Designer serverseitig aus dem neuesten GitHub-Release, weil der Browser
 // GitHub-Downloads wegen CORS nicht direkt laden darf. Nichts liegt dauerhaft auf dem Webserver:
 // nur ein Zwischenspeicher im System-Temp.
 // SPDX-License-Identifier: GPL-3.0-only
@@ -17,6 +17,8 @@ const TK_ASSETS = [
     'thinkkira-gat-loader.js'     => 'text/javascript; charset=utf-8',
     'thinkkira-gat-loader.css'    => 'text/css; charset=utf-8',
     'thinkkira-gat-designer.js'   => 'text/javascript; charset=utf-8',
+    'thinkkira-gat-config.js'     => 'text/javascript; charset=utf-8',
+    'thinkkira-gat-config.css'    => 'text/css; charset=utf-8',
     'thinkkira-gat-designer.html' => 'text/html; charset=utf-8',
 ];
 

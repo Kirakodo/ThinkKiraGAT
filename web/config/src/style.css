@@ -1,0 +1,2 @@
+/* ThinkKira Konfigurator – Gestaltung kommt aus Bootstrap 5 der KeyLink-Seite. Nur eine eigene Regel: */
+.tk-code { max-height: 360px; overflow: auto; white-space: pre-wrap; font-size: .8rem; }

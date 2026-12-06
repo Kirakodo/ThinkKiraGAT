@@ -1,7 +1,7 @@
 # Einbau in devsven.de (für die Website-Sitzung „DevSven Page“)
 
 Ziel: `https://devsven.de/Key/ThinkKiraGAT` → Unterseite `SUBPAGES/keylink/ThinkKiraGAT`.
-Tabs: **Beschreibung** (README) · **Loader** · **Designer**. Keine Tabs „Übersicht“ und „Konfigurator“ (beim GAT ohne Funktion).
+Tabs: **Beschreibung** (README) · **Loader** · **Konfigurator** · **Designer**. Kein Tab „Übersicht“.
 Bootstrap 5 und Font Awesome kommen von der einbettenden Seite.
 
 ## Einmalig hochladen
@@ -26,6 +26,18 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 - Andere Browser: Download-Knöpfe (UF2, Bluetooth-ZIP, Lösch-UF2), Datei selbst aufs Laufwerk ziehen.
 - Option „Gerät vorher komplett löschen“ ist standardmäßig aus.
 
+## Konfigurator (Karte `Konfigurator.php`)
+
+```html
+<link rel="stylesheet" href="/_scripts/php/keylink/thinkkiragat/firmware.php?asset=thinkkira-gat-config.css">
+<div id="tk-gat-config"></div>
+<script type="module" src="/_scripts/php/keylink/thinkkiragat/firmware.php?asset=thinkkira-gat-config.js"></script>
+```
+
+- Alle Einstellungen per USB (Web Serial) oder Bluetooth (Web Bluetooth), nur Chrome/Edge, nur HTTPS. Kein WLAN.
+- Bereiche: Gerät, Nachrichten, Knoten, Kanäle, Funk, GPS, Energie, Bluetooth, Anzeige, Sicherheit, Module,
+  Schnellantworten, System (Sicherung, Neustart, Update-Modus, Werkszustand).
+
 ## Designer (Karte `Designer.php`)
 
 ```html
@@ -37,7 +49,7 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 
 ## Erlaubte Dateien in `firmware.php`
 `?asset=` `manifest.json` · `thinkkira-gat.uf2` · `thinkkira-gat-ota.zip` · `thinkkira-gat-erase.uf2` ·
-`thinkkira-gat-loader.js` · `thinkkira-gat-loader.css` · `thinkkira-gat-designer.js` · `thinkkira-gat-designer.html`
+`thinkkira-gat-loader.js` · `thinkkira-gat-loader.css` · `thinkkira-gat-config.js` · `thinkkira-gat-config.css` · `thinkkira-gat-designer.js` · `thinkkira-gat-designer.html`
 Dazu `?releases=1` (Versionsliste) und `?tag=v0.1.0&asset=…` (ältere Version), `&download=1` erzwingt Download.
 
 ## Updates
