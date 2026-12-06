@@ -514,7 +514,11 @@ void InputBroker::Init()
         osk_found = true;
 #endif
 #if !MESHTASTIC_EXCLUDE_INPUTBROKER && HAS_TRACKBALL
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+    if (true) { // ThinkKiraGAT: eigene Oberfläche, Steuerkreuz immer an
+#else
     if (screen && config.display.displaymode != meshtastic_Config_DisplayConfig_DisplayMode_COLOR) {
+#endif
         trackballInterruptImpl1 = new TrackballInterruptImpl1();
         trackballInterruptImpl1->init(TB_DOWN, TB_UP, TB_LEFT, TB_RIGHT, TB_PRESS);
     }

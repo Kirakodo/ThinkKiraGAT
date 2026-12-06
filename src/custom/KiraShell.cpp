@@ -102,7 +102,7 @@ class Shell : private concurrency::OSThread
         d->setDetected((meshtastic_Config_DisplayConfig_OledType)type);
         disp = d;
         disp->init();
-        if (config.display.flip_screen)
+        if (!config.display.flip_screen) // wie Meshtastic: Standard ist gedreht, „flip_screen“ dreht zurück
             disp->flipScreenVertically();
         disp->setBrightness(255);
         disp->setFont(ArialMT_Plain_10);
