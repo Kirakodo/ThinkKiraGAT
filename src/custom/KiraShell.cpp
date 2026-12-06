@@ -96,8 +96,9 @@ class Shell : private concurrency::OSThread
   public:
     Shell(uint8_t addr, int type) : OSThread("KiraShell")
     {
-        disp = new AutoOLEDWire(addr, -1, -1, GEOMETRY_128_64, HW_I2C::I2C_ONE);
-        disp->setDetected((meshtastic_Config_DisplayConfig_OledType)type);
+        AutoOLEDWire *d = new AutoOLEDWire(addr, -1, -1, GEOMETRY_128_64, HW_I2C::I2C_ONE);
+        d->setDetected((meshtastic_Config_DisplayConfig_OledType)type);
+        disp = d;
         disp->init();
         if (config.display.flip_screen)
             disp->flipScreenVertically();
