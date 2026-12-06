@@ -1769,7 +1769,11 @@ void UIRenderer::drawIconScreen(const char *upperMsg, OLEDDisplay *display, OLED
 
     display->setFont(FONT_MEDIUM);
     display->setTextAlignment(TEXT_ALIGN_LEFT);
+#ifdef THINKKIRA_GAT
+    const char *title = "ThinkKira GAT";
+#else
     const char *title = "meshtastic.org";
+#endif
 #if defined(BICOLOR_OLED_DISPLAY)
     additionalYOffset /= 2;
 #else
@@ -1790,7 +1794,11 @@ void UIRenderer::drawIconScreen(const char *upperMsg, OLEDDisplay *display, OLED
     }
 
     // Draw version and short name in upper right
+#ifdef THINKKIRA_GAT
+    const char *version = "v" THINKKIRA_GAT_VERSION;
+#else
     const char *version = xstr(APP_VERSION_SHORT);
+#endif
     int versionX = x + SCREEN_WIDTH - display->getStringWidth(version) - 5;
     display->drawString(versionX, y + 5, version);
     if (gBootSplashBoldPass) {
