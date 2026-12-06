@@ -290,7 +290,7 @@ function drawScreen(ctx, id, step = 0) {
         P.text(k, 2, LINE[i]);
         P.text(v, 126, LINE[i], { align: "right" });
       });
-      P.text("ThinkKira 0.1.1", 64, LINE[4] - 1, { align: "center", px: 9 });
+      P.text("ThinkKira 0.1.2", 64, LINE[4] - 1, { align: "center", px: 9 });
       break;
     }
     case "clock": {
@@ -342,7 +342,7 @@ function drawScreen(ctx, id, step = 0) {
       // Startbild: Name groß, Version klein
       P.text("ThinkKira", 64, 12, { px: 20, bold: true, align: "center" });
       P.text("GAT562 30S T9", 64, 36, { align: "center" });
-      P.text("0.1.1", 64, 50, { align: "center" });
+      P.text("0.1.2", 64, 50, { align: "center" });
       break;
     }
     case "compose": {

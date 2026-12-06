@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.1.1
+# ThinkKiraGAT v0.1.2
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.1.1.** Erste Version auf Basis von Meshtastic, mit eigener Geräte-Variante und T9-Tastatur. Pins werden noch am Gerät geprüft.
+> **Stand: v0.1.2.** Erste Version auf Basis von Meshtastic, mit eigener Geräte-Variante und T9-Tastatur. Pins werden noch am Gerät geprüft.
 
 ## Was geht
 
