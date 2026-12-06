@@ -107,7 +107,7 @@ async function pickDrive(text) {
   try {
     info = await (await (await dir.getFileHandle("INFO_UF2.TXT")).getFile()).text();
   } catch {
-    throw new Error("Im gewählten Ordner fehlt INFO_UF2.TXT. Bitte das Laufwerk des Geräts wählen (erscheint nach „Update-Modus“ im Konfigurator oder 2× Reset).");
+    throw new Error("Im gewählten Ordner fehlt INFO_UF2.TXT. Bitte das Laufwerk des Geräts wählen (erscheint nach „Update-Modus“ im Konfigurator).");
   }
   ui.info.replaceChildren(el("pre", { class: "small bg-light border rounded p-2 mt-3 mb-0" }, info.trim()));
   if (!/nRF52840/i.test(info)) throw new Error("Das Laufwerk gehört nicht zu einem nRF52840-Gerät (siehe INFO_UF2.TXT).");
@@ -126,7 +126,7 @@ async function flash() {
       let dir = await pickDrive("Laufwerk des Geräts wählen (Schritt 1 von 2: löschen) …");
       setStatus("Gerät wird komplett gelöscht …");
       await writeUf2(dir, "ERASE.UF2", er, 1, 30);
-      setStatus("Gelöscht. Warte, bis das Laufwerk wieder da ist (bei Bedarf im Konfigurator noch mal „Update-Modus“ oder 2× Reset), dann das Laufwerk erneut wählen.", "warn");
+      setStatus("Gelöscht. Warte, bis das Laufwerk wieder da ist (bei Bedarf im Konfigurator noch mal „Update-Modus“, dann das Laufwerk erneut wählen.", "warn");
       await new Promise((r) => setTimeout(r, 4000));
       dir = await pickDrive("Laufwerk erneut wählen (Schritt 2 von 2: Firmware) …");
       setStatus("Firmware wird aufgespielt …");
@@ -137,7 +137,7 @@ async function flash() {
       await writeUf2(dir, "FIRMWARE.UF2", fwData, 1, 100);
     }
     setProgress(100, true);
-    setStatus(`Fertig. ThinkKira ${manifest.version} ist drauf, das Gerät startet neu. Bei Problemen: einmal Reset drücken.`, "ok");
+    setStatus(`Fertig. ThinkKira ${manifest.version} ist drauf, das Gerät startet neu. Bei Problemen: Gerät aus- und wieder einschalten.`, "ok");
   } catch (e) {
     setProgress(0);
     if (e?.name === "AbortError") setStatus("Abgebrochen.");
@@ -262,7 +262,7 @@ function render() {
           "ol",
           { class: "tk-steps mb-3" },
           el("li", {}, "Antenne dranlassen. Gerät per USB-C an den PC stecken."),
-          el("li", {}, "Laufwerk öffnen: im ", el("strong", {}, "Konfigurator → System → „Update-Modus (USB-Laufwerk)“"), " klicken. Ohne Konfigurator: Reset-Knopf ", el("strong", {}, "2× schnell"), " drücken. Ein Laufwerk erscheint (Name z. B. „RAK4631“ oder „GAT562“)."),
+          el("li", {}, "Laufwerk öffnen: im ", el("strong", {}, "Konfigurator → System → „Update-Modus (USB-Laufwerk)“"), " klicken. Ein Laufwerk erscheint (Name z. B. „RAK4631“ oder „GAT562“)."),
           el("li", {}, "Unten auf den Knopf klicken und das ", el("strong", {}, "Laufwerk selbst"), " wählen (nicht einen Ordner darin). Chrome fragt, ob es schreiben darf: „Änderungen speichern“ / „Zulassen“."),
           el("li", {}, "Fertig, wenn das Laufwerk verschwindet und das Gerät neu startet."),
         ),

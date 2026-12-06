@@ -373,7 +373,7 @@ function pageSystem() {
         "outline-primary",
         "fa-microchip",
       ),
-      hint("Update-Modus spart das 2× Reset-Drücken: danach im Tab „Loader“ weitermachen."),
+      hint("Update-Modus öffnet das USB-Laufwerk ohne Knopf: danach im Tab „Loader“ weitermachen."),
     ),
     group(
       "Zurücksetzen",
