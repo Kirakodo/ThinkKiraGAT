@@ -14,6 +14,8 @@
 #include "buzz/buzz.h"
 #include "concurrency/OSThread.h"
 #include "input/InputBroker.h"
+#include "airtime.h"
+#include "modules/NodeInfoModule.h"
 #include "main.h"
 #include <AutoOLEDWire.h>
 #include <OLEDDisplayFonts.h>
@@ -107,13 +109,14 @@ class Shell : private concurrency::OSThread
         lastInput = millis();
         if (inputBroker)
             inputObserver.observe(inputBroker);
+        bootUntil = millis() + 2000; // Startbild wie ThinkKiraSX
         draw();
     }
 
   private:
     enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_STATUS, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
-    enum MenuId : uint8_t { M_REPLY, M_RADIO, M_LANG, M_LIGHT, M_POWER };
+    enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER };
 
     OLEDDisplay *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -126,6 +129,8 @@ class Shell : private concurrency::OSThread
     bool on = true, dirty = true;
     uint32_t lastInput = 0, lastDraw = 0, lastSeenMsg = 0;
     char toast[48] = {0};
+    uint32_t bootUntil = 0;
+    bool offScreen = false;
     uint32_t toastUntil = 0;
 
     // geöffnete Nachricht / Knoten
@@ -147,7 +152,7 @@ class Shell : private concurrency::OSThread
     View editBack = V_PAGE;
 
     // ---------- Hilfen ----------
-    void showToast(const char *t, uint32_t ms = 2000)
+    void showToast(const char *t, uint32_t ms = 1500)
     {
         strncpy(toast, t, sizeof(toast) - 1);
         toastUntil = millis() + ms;
@@ -264,223 +269,222 @@ class Shell : private concurrency::OSThread
         disp->drawString(x, y, t + "...");
     }
 
-    // ---------- Zeichnen ----------
-    void header(const char *title)
+    // ---------- Zeichnen (Aufbau und Aussehen wie ThinkKiraSX 0.1.3) ----------
+    int nodeCount() { return (int)nodes().size(); }
+    // Statuszeile: Titel links, rechts Akku-Symbol, Akku-% (oder USB), K Knoten; Linie darunter
+    void statusBar(const char *title, bool dots = true)
     {
         disp->setFont(ArialMT_Plain_10);
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
-        disp->drawString(0, -1, title);
-        // rechts: Funkmodus, ungelesen, Akku
-        int x = 127;
-        if (powerStatus && powerStatus->getHasBattery()) {
-            int pct = powerStatus->getBatteryChargePercent();
-            disp->drawRect(x - 13, 1, 12, 7);
-            disp->fillRect(x - 1, 3, 1, 3);
-            disp->fillRect(x - 12, 2, (10 * (pct > 100 ? 100 : pct)) / 100, 5);
-            x -= 16;
-        } else if (powerStatus && powerStatus->getHasUSB()) {
-            disp->setTextAlignment(TEXT_ALIGN_RIGHT);
-            disp->drawString(x, -1, "USB");
-            x -= disp->getStringWidth("USB") + 3;
-        }
+        disp->drawString(0, 0, title);
+        int x = 128;
+        bool bat = powerStatus && powerStatus->getHasBattery();
+        int p = bat ? powerStatus->getBatteryChargePercent() : -1;
+        if (p > 100)
+            p = 100;
+        disp->drawRect(x - 18, 2, 15, 8);
+        disp->fillRect(x - 3, 4, 2, 4);
+        if (p > 0)
+            disp->fillRect(x - 16, 4, (p * 11) / 100 + 1, 4);
+        x -= 20;
+        int titleEnd = disp->getStringWidth(title) + 4;
         disp->setTextAlignment(TEXT_ALIGN_RIGHT);
-        if (kiraMessages && kiraMessages->unread()) {
-            char b[8];
-            snprintf(b, sizeof(b), "*%d", kiraMessages->unread());
-            disp->drawString(x, -1, b);
-            x -= disp->getStringWidth(b) + 3;
+        char b[3][12];
+        if (p < 0)
+            snprintf(b[0], sizeof(b[0]), "USB");
+        else
+            snprintf(b[0], sizeof(b[0]), "%d%%", p);
+        snprintf(b[1], sizeof(b[1]), "K%d", nodeCount());
+        snprintf(b[2], sizeof(b[2]), "%s", kiraMessages && kiraMessages->unread() ? "*" : "");
+        for (int i = 0; i < 3; i++) {
+            if (!b[i][0])
+                continue;
+            int w = disp->getStringWidth(b[i]);
+            if (x - w < titleEnd)
+                break;
+            disp->drawString(x, 0, b[i]);
+            x -= w + 4;
         }
-        disp->drawString(x, -1, settings().radioMode == RADIO_KIRA ? "K" : "M");
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
-        disp->drawHorizontalLine(0, 11, 128);
+        disp->drawHorizontalLine(0, 12, 128);
+        if (dots) // Seitenpunkte unten
+            for (int i = 0; i < P_COUNT; i++) {
+                int px = 64 - P_COUNT * 4 + i * 8 + 4;
+                if (i == page)
+                    disp->fillCircle(px, 62, 1);
+                else
+                    disp->setPixel(px, 62);
+            }
     }
-    // Liste mit Auswahlbalken, 4 Zeilen unter der Kopfzeile
+    // Auswahlliste wie „Antwort wählen“ bei ThinkKiraSX: 4 Zeilen à 11 px, Auswahl invertiert
     void list(const std::vector<std::string> &items, int selected)
     {
-        const int rows = 4, y0 = 13, h = 12;
-        int first = selected - rows + 1 > 0 ? selected - rows + 1 : 0;
-        for (int i = 0; i < rows && first + i < (int)items.size(); i++) {
-            int y = y0 + i * h;
-            if (first + i == selected) {
-                disp->fillRect(0, y, 124, h);
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        int first = selected > 3 ? selected - 3 : 0;
+        for (int i = 0; i < 4 && first + i < (int)items.size(); i++) {
+            int idx = first + i, y = 14 + i * 11;
+            if (idx == selected) {
+                disp->fillRect(0, y, 128, 11);
                 disp->setColor(BLACK);
-            }
-            strFit(2, y - 1, items[first + i], 120);
-            disp->setColor(WHITE);
-        }
-        if ((int)items.size() > rows) { // Bildlaufleiste
-            int bh = 48 * rows / (int)items.size();
-            int by = y0 + (48 - bh) * first / ((int)items.size() - rows);
-            disp->fillRect(126, by, 2, bh < 4 ? 4 : bh);
+                strFit(2, y - 1, items[idx], 124);
+                disp->setColor(WHITE);
+            } else
+                strFit(2, y - 1, items[idx], 124);
         }
     }
+    static void age(uint32_t t, char *out, size_t n) { ago(t, out, n); }
 
     void drawStart()
     {
-        header(L("Start", "Home"));
-        uint32_t t = getValidTime(RTCQualityDevice);
+        statusBar("ThinkKira GAT");
         disp->setTextAlignment(TEXT_ALIGN_CENTER);
-        if (t) {
-            time_t tt = t;
-            struct tm tm;
-            localtime_r(&tt, &tm);
-            char b[16];
-            disp->setFont(ArialMT_Plain_24);
-            snprintf(b, sizeof(b), "%02d:%02d", tm.tm_hour, tm.tm_min);
-            disp->drawString(64, 12, b);
-            disp->setFont(ArialMT_Plain_10);
-            static const char *const de[] = {"So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"};
-            static const char *const en[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
-            snprintf(b, sizeof(b), "%s %02d.%02d.%04d", settings().lang ? en[tm.tm_wday] : de[tm.tm_wday], tm.tm_mday, tm.tm_mon + 1,
-                     tm.tm_year + 1900);
-            disp->drawString(64, 37, b);
-        } else {
-            disp->setFont(ArialMT_Plain_16);
-            disp->drawString(64, 16, "ThinkKira");
-            disp->setFont(ArialMT_Plain_10);
-            disp->drawString(64, 36, L("Uhrzeit unbekannt", "Time unknown"));
-        }
-        // unten: Knoten, Nachrichten, GPS
-        char b[48];
-        int online = 0;
-        uint32_t now = getValidTime(RTCQualityDevice);
-        for (auto *n : nodes())
-            if (now && n->last_heard && now - n->last_heard < 2 * 3600)
-                online++;
-        const char *gps = !gpsStatus || !gpsStatus->getIsConnected() ? "-" : gpsStatus->getHasLock() ? "OK" : "...";
-        snprintf(b, sizeof(b), "%s %d · %s %d · GPS %s", L("Knoten", "Nodes"), online, L("Nachr.", "Msgs"),
-                 kiraMessages ? kiraMessages->count() : 0, gps);
-        disp->drawString(64, 51, b);
+        disp->setFont(ArialMT_Plain_16);
+        strFit(64, 14, owner.long_name[0] ? owner.long_name : owner.short_name, 124);
+        disp->setFont(ArialMT_Plain_10);
+        char l[48];
+        snprintf(l, sizeof(l), "%s: %d", L("Knoten", "Nodes"), nodeCount());
+        disp->drawString(64, 32, l);
+        snprintf(l, sizeof(l), "%s: %d", L("Nachrichten", "Messages"), kiraMessages ? kiraMessages->count() : 0);
+        disp->drawString(64, 44, l);
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
     }
     void drawMsgs()
     {
-        header(L("Nachrichten", "Messages"));
-        std::vector<std::string> items;
-        items.push_back(L("+ Neue Nachricht", "+ New message"));
-        for (int i = 0; kiraMessages && i < kiraMessages->count(); i++) {
-            const KiraMessage &m = kiraMessages->get(i);
-            std::string who = m.outgoing ? std::string("> ") + nodeName(m.to) : nodeName(m.from);
-            items.push_back(who + ": " + m.text);
+        statusBar(L("Nachrichten", "Messages"));
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        int n = kiraMessages ? kiraMessages->count() : 0;
+        if (!n) {
+            disp->drawString(0, 16, L("Noch keine Nachrichten.", "No messages yet."));
+            disp->drawString(0, 34, L("Mitte = Antwort", "Center = reply"));
+            return;
         }
-        list(items, sel[P_MSGS]);
+        if (sel[P_MSGS] >= n)
+            sel[P_MSGS] = n - 1;
+        // gewählte (anfangs neueste) Nachricht groß, darunter ältere
+        int y = 13;
+        for (int i = sel[P_MSGS]; i < n && y < 52; i++) {
+            const KiraMessage &m = kiraMessages->get(i);
+            char a[8];
+            ago(m.rxTime, a, sizeof(a));
+            std::string head = (m.outgoing ? std::string(L("Ich", "Me")) : nodeName(m.from)) + " (" + a + ")";
+            str(0, y, head);
+            y += 10;
+            if (i == sel[P_MSGS]) {
+                auto lines = wrap(m.text, 128, 3);
+                for (auto &ln : lines) {
+                    str(0, y, ln);
+                    y += 10;
+                }
+            } else {
+                strFit(6, y, m.text, 122);
+                y += 10;
+            }
+        }
     }
     void drawNodes()
     {
-        header(L("Knoten", "Nodes"));
-        std::vector<std::string> items;
-        for (auto *n : nodes()) {
-            char a[8], b[48];
-            ago(n->last_heard, a, sizeof(a));
-            snprintf(b, sizeof(b), "%s  %s", n->short_name[0] ? n->short_name : "?", a);
-            std::string s = b;
-            if (n->long_name[0])
-                s += std::string("  ") + n->long_name;
-            items.push_back(s);
-        }
-        if (items.empty()) {
-            disp->drawString(2, 24, L("Noch keine Knoten gehört.", "No nodes heard yet."));
+        statusBar(L("Knoten", "Nodes"));
+        auto v = nodes();
+        if (v.empty()) {
+            disp->drawString(0, 16, L("Noch niemand gehört.", "Nobody heard yet."));
             return;
         }
-        list(items, sel[P_NODES]);
-    }
-    void statusItems(std::vector<std::string> &items)
-    {
-        char b[48];
-        int mv = powerStatus ? powerStatus->getBatteryVoltageMv() : 0;
-        if (powerStatus && powerStatus->getHasBattery())
-            snprintf(b, sizeof(b), "%s %d%% (%d.%02d V)", L("Akku", "Battery"), powerStatus->getBatteryChargePercent(), mv / 1000,
-                     (mv % 1000) / 10);
-        else
-            snprintf(b, sizeof(b), "%s", L("Akku: kein Wert", "Battery: no value"));
-        items.push_back(b);
-        snprintf(b, sizeof(b), "%s: %s", L("Funk", "Radio"), radioModeName(settings().radioMode));
-        items.push_back(b);
-        snprintf(b, sizeof(b), "%s: %s", L("Sprache", "Language"), settings().lang ? "English" : "Deutsch");
-        items.push_back(b);
-        static const char *const lo[] = {"15 s", "30 s", "1 min", "5 min", "-"};
-        snprintf(b, sizeof(b), "%s: %s", L("Anzeige aus", "Screen off"), settings().lightOff == 4 ? L("nie", "never") : lo[settings().lightOff]);
-        items.push_back(b);
-        snprintf(b, sizeof(b), "%s: %s", L("Töne", "Sounds"), settings().beep ? L("an", "on") : L("aus", "off"));
-        items.push_back(b);
-        snprintf(b, sizeof(b), "%s  ·  v%s", L("Neustart / Aus", "Restart / Off"), THINKKIRA_GAT_VERSION);
-        items.push_back(b);
+        if (sel[P_NODES] >= (int)v.size())
+            sel[P_NODES] = (int)v.size() - 1;
+        int first = sel[P_NODES] > 3 ? sel[P_NODES] - 3 : 0;
+        for (int i = 0; i < 4 && first + i < (int)v.size(); i++) {
+            meshtastic_NodeInfoLite *k = v[first + i];
+            char a[8], r[20];
+            ago(k->last_heard, a, sizeof(a));
+            if (k->has_hops_away && k->hops_away > 0)
+                snprintf(r, sizeof(r), "%uH %s", (unsigned)k->hops_away, a);
+            else
+                snprintf(r, sizeof(r), "%ddB %s", (int)k->snr, a);
+            int y = 13 + i * 12;
+            bool hl = first + i == sel[P_NODES];
+            if (hl) {
+                disp->fillRect(0, y + 1, 128, 12);
+                disp->setColor(BLACK);
+            }
+            int rw = disp->getStringWidth(r);
+            strFit(0, y, k->long_name[0] ? k->long_name : k->short_name, 124 - rw);
+            disp->setTextAlignment(TEXT_ALIGN_RIGHT);
+            disp->drawString(128, y, r);
+            disp->setTextAlignment(TEXT_ALIGN_LEFT);
+            disp->setColor(WHITE);
+        }
     }
     void drawStatus()
     {
-        header("Status");
-        std::vector<std::string> items;
-        statusItems(items);
-        list(items, sel[P_STATUS]);
+        statusBar("Status");
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        char l[48];
+        snprintf(l, sizeof(l), "v%s  %s", THINKKIRA_GAT_VERSION, radioModeName(settings().radioMode));
+        disp->drawString(0, 13, l);
+        uint32_t t = getValidTime(RTCQualityDevice);
+        if (t) {
+            time_t tt = t;
+            struct tm tm;
+            localtime_r(&tt, &tm);
+            snprintf(l, sizeof(l), "%02d:%02d  %02d.%02d.%04d  %d dBm", tm.tm_hour, tm.tm_min, tm.tm_mday, tm.tm_mon + 1,
+                     tm.tm_year + 1900, (int)config.lora.tx_power);
+        } else
+            snprintf(l, sizeof(l), "%s  %d dBm", L("Uhrzeit ?", "Time ?"), (int)config.lora.tx_power);
+        disp->drawString(0, 24, l);
+        snprintf(l, sizeof(l), "%s %.1f%%  TX %.1f%%  GPS %s", L("Kanal", "Ch"), airTime ? airTime->channelUtilizationPercent() : 0.0f,
+                 airTime ? airTime->utilizationTXPercent() : 0.0f,
+                 !gpsStatus || !gpsStatus->getIsConnected() ? "-" : gpsStatus->getHasLock() ? "OK" : "...");
+        disp->drawString(0, 35, l);
+        int mv = powerStatus ? powerStatus->getBatteryVoltageMv() : 0;
+        uint32_t up = millis() / 60000;
+        snprintf(l, sizeof(l), "%s %d.%02d V  %s %luh%02lum", L("Akku", "Bat"), mv / 1000, (mv % 1000) / 10, L("Lauf", "Up"),
+                 (unsigned long)(up / 60), (unsigned long)(up % 60));
+        disp->drawString(0, 46, l);
     }
-    void drawMsg()
-    {
-        if (!kiraMessages || msgIdx >= kiraMessages->count()) {
-            view = V_PAGE;
-            return;
-        }
-        const KiraMessage &m = kiraMessages->get(msgIdx);
-        char a[8];
-        ago(m.rxTime, a, sizeof(a));
-        std::string t = (m.outgoing ? std::string(L("An ", "To ")) + nodeName(m.to, true) : nodeName(m.from, true)) + "  " + a;
-        header("");
-        disp->setColor(BLACK);
-        disp->fillRect(0, 0, 100, 11);
-        disp->setColor(WHITE);
-        strFit(0, -1, t, 100);
-        auto lines = wrap(m.text, 124, 30);
-        int maxScroll = (int)lines.size() > 4 ? (int)lines.size() - 4 : 0;
-        if (scroll > maxScroll)
-            scroll = maxScroll;
-        for (int i = 0; i < 4 && scroll + i < (int)lines.size(); i++)
-            str(0, 12 + i * 12, lines[scroll + i]);
-    }
+    void drawMsg() { view = V_PAGE; }
     void drawNode()
     {
         meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(nodeNum);
-        header(L("Knoten", "Node"));
         if (!n) {
             view = V_PAGE;
             return;
         }
+        statusBar(n->short_name[0] ? n->short_name : "?", false);
         char b[48], a[8];
-        strFit(0, 12, n->long_name[0] ? n->long_name : n->short_name, 124);
-        snprintf(b, sizeof(b), "%s  !%08x", n->short_name, (unsigned)n->num);
+        strFit(0, 13, n->long_name[0] ? n->long_name : n->short_name, 128);
+        snprintf(b, sizeof(b), "!%08x", (unsigned)n->num);
         disp->drawString(0, 24, b);
         ago(n->last_heard, a, sizeof(a));
         if (n->has_hops_away)
-            snprintf(b, sizeof(b), "SNR %.1f · %s %u · %s", n->snr, L("Hops", "Hops"), n->hops_away, a);
+            snprintf(b, sizeof(b), "SNR %.1f  %uH  %s", n->snr, (unsigned)n->hops_away, a);
         else
-            snprintf(b, sizeof(b), "SNR %.1f · %s", n->snr, a);
-        disp->drawString(0, 36, b);
-        disp->drawString(0, 50, L("Mitte: Nachricht senden", "Center: send message"));
+            snprintf(b, sizeof(b), "SNR %.1f  %s", n->snr, a);
+        disp->drawString(0, 35, b);
+        disp->drawString(0, 48, L("Mitte = Nachricht", "Center = message"));
     }
     void drawMenu()
     {
-        header(menuTitle);
+        statusBar(menuTitle, false);
         list(menuItems, menuSel);
     }
     void drawEdit()
     {
+        disp->setFont(ArialMT_Plain_10);
         std::string t = std::string(L("An ", "To ")) + nodeName(to);
-        header("");
-        disp->setColor(BLACK);
-        disp->fillRect(0, 0, 128, 11);
-        disp->setColor(WHITE);
-        strFit(0, -1, t, 90);
+        strFit(0, 0, t, 90);
         static const char *const modes[] = {"abc", "Abc", "ABC", "123"};
         disp->setTextAlignment(TEXT_ALIGN_RIGHT);
         char b[16];
         snprintf(b, sizeof(b), "%s %d", modes[caseMode], (int)(200 - strlen(text)));
-        disp->drawString(127, -1, b);
+        disp->drawString(128, 0, b);
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
-        disp->drawHorizontalLine(0, 11, 128);
+        disp->drawHorizontalLine(0, 12, 128);
         std::string s = std::string(text) + (t9Key >= 0 ? "" : "_");
         auto lines = wrap(s.c_str(), 124, 0);
         int first = (int)lines.size() > 4 ? (int)lines.size() - 4 : 0;
         for (int i = 0; i < 4 && first + i < (int)lines.size(); i++) {
             const std::string &ln = lines[first + i];
-            int y = 12 + i * 12;
+            int y = 13 + i * 12;
             str(0, y, ln);
             // das gerade getippte Zeichen (Mehrfach-Tippen läuft noch) unterstreichen
             if (t9Key >= 0 && first + i == (int)lines.size() - 1 && !ln.empty()) {
@@ -493,6 +497,15 @@ class Shell : private concurrency::OSThread
             }
         }
     }
+    void bigCentered(const char *l1, const char *l2)
+    {
+        disp->setTextAlignment(TEXT_ALIGN_CENTER);
+        disp->setFont(ArialMT_Plain_16);
+        disp->drawString(64, 14, l1);
+        disp->setFont(ArialMT_Plain_10);
+        disp->drawString(64, 38, l2);
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+    }
 
     void draw()
     {
@@ -501,43 +514,42 @@ class Shell : private concurrency::OSThread
         disp->clear();
         disp->setColor(WHITE);
         disp->setFont(ArialMT_Plain_10);
-        switch (view) {
-        case V_MSG:
-            drawMsg();
-            break;
-        case V_NODE:
-            drawNode();
-            break;
-        case V_MENU:
-            drawMenu();
-            break;
-        case V_EDIT:
-            drawEdit();
-            break;
-        default:
-            if (page == P_START)
-                drawStart();
-            else if (page == P_MSGS)
-                drawMsgs();
-            else if (page == P_NODES)
-                drawNodes();
-            else
-                drawStatus();
-        }
-        if (toastUntil && millis() < toastUntil) {
-            disp->setFont(ArialMT_Plain_10);
-            int w = disp->getStringWidth(String(toast)) + 8;
-            if (w > 128)
-                w = 128;
-            disp->setColor(BLACK);
-            disp->fillRect(64 - w / 2, 22, w, 18);
-            disp->setColor(WHITE);
-            disp->drawRect(64 - w / 2, 22, w, 18);
+        if (bootUntil && millis() < bootUntil) {
+            bigCentered("ThinkKira GAT", "v" THINKKIRA_GAT_VERSION);
+        } else if (offScreen) {
+            bigCentered(L("Aus", "Off"), L("Taste drücken = an", "Press button = on"));
+        } else if (toastUntil && millis() < toastUntil) { // Hinweis groß in der Mitte wie ThinkKiraSX
             disp->setTextAlignment(TEXT_ALIGN_CENTER);
-            disp->drawString(64, 24, toast);
+            disp->setFont(ArialMT_Plain_16);
+            disp->drawStringMaxWidth(64, 18, 124, toast);
             disp->setTextAlignment(TEXT_ALIGN_LEFT);
-        } else
+        } else {
+            bootUntil = 0;
             toastUntil = 0;
+            switch (view) {
+            case V_MSG:
+                drawMsg();
+                break;
+            case V_NODE:
+                drawNode();
+                break;
+            case V_MENU:
+                drawMenu();
+                break;
+            case V_EDIT:
+                drawEdit();
+                break;
+            default:
+                if (page == P_START)
+                    drawStart();
+                else if (page == P_MSGS)
+                    drawMsgs();
+                else if (page == P_NODES)
+                    drawNodes();
+                else
+                    drawStatus();
+            }
+        }
         disp->display();
         lastDraw = millis();
         dirty = false;
@@ -570,7 +582,6 @@ class Shell : private concurrency::OSThread
         to = target;
         channel = ch;
         std::vector<std::string> items;
-        items.push_back(L("Text schreiben ...", "Write text ..."));
         const char *r = settings().replies;
         while (*r) {
             const char *e = strchr(r, ';');
@@ -579,7 +590,18 @@ class Shell : private concurrency::OSThread
                 items.push_back(std::string(r, n));
             r += n + (e ? 1 : 0);
         }
-        openMenu(M_REPLY, L("Antworten", "Reply"), items, back);
+        items.push_back(L("Text schreiben ...", "Write text ..."));
+        items.push_back(L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"));
+        openMenu(M_REPLY, L("Antwort w\xC3\xA4hlen", "Choose reply"), items, back);
+    }
+    void openSettings()
+    {
+        std::vector<std::string> items;
+        statusItems(items);
+        items.push_back(L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"));
+        int keep = menuId == M_SET ? menuSel : 0;
+        openMenu(M_SET, L("Einstellungen", "Settings"), items, V_PAGE);
+        menuSel = keep < (int)items.size() ? keep : 0;
     }
     void startEdit(View back)
     {
@@ -600,13 +622,19 @@ class Shell : private concurrency::OSThread
     {
         int i = menuSel;
         switch (menuId) {
-        case M_REPLY:
-            if (i == 0)
+        case M_REPLY: {
+            int n = (int)menuItems.size();
+            if (i == n - 2)
                 startEdit(menuBack);
             else {
-                sendText(menuItems[i].c_str());
                 view = menuBack;
+                if (i < n - 2)
+                    sendText(menuItems[i].c_str());
             }
+            return;
+        }
+        case M_SET:
+            statusSelect();
             return;
         case M_RADIO: {
             RadioMode want = i == 0 ? RADIO_KIRA : RADIO_MESHTASTIC;
@@ -621,12 +649,16 @@ class Shell : private concurrency::OSThread
         }
         case M_LANG:
             setLang(i == 1);
-            view = V_PAGE;
+            menuId = M_SET;
+            menuSel = 2;
+            openSettings();
             return;
         case M_LIGHT:
             settings().lightOff = (uint8_t)i;
             saveSettings();
-            view = V_PAGE;
+            menuId = M_SET;
+            menuSel = 3;
+            openSettings();
             return;
         case M_POWER:
             view = V_PAGE;
@@ -642,7 +674,11 @@ class Shell : private concurrency::OSThread
     }
     void statusSelect()
     {
-        switch (sel[P_STATUS]) {
+        if (menuSel >= 6) { // Zurück
+            view = V_PAGE;
+            return;
+        }
+        switch (menuSel) {
         case 1:
             openMenu(M_RADIO, L("Funk", "Radio"), {"Kira-Funk", "Meshtastic"}, V_PAGE);
             menuSel = settings().radioMode == RADIO_KIRA ? 0 : 1;
@@ -658,6 +694,7 @@ class Shell : private concurrency::OSThread
         case 4:
             settings().beep = !settings().beep;
             saveSettings();
+            openSettings();
             break;
         case 5:
             openMenu(M_POWER, L("Neustart / Aus", "Restart / Off"), {L("Neu starten", "Restart"), L("Ausschalten", "Shut down"), L("Abbrechen", "Cancel")}, V_PAGE);
@@ -765,7 +802,13 @@ class Shell : private concurrency::OSThread
             return 0;
         }
 
-        // Navigation: Zifferntasten 1–4 springen zu den Seiten, 1 lang = Start
+        if (ev == INPUT_BROKER_SHUTDOWN) { // Taste lang gehalten: Abschiedsbild wie ThinkKiraSX
+            offScreen = true;
+            draw();
+            return 0;
+        }
+        // Navigation wie ThinkKiraSX: rechts/Taste = nächste Seite, Mitte = Aktion der Seite (bei ThinkKiraSX „lang drücken“)
+        // Zusätzlich: links = vorige Seite, hoch/runter = Eintrag, DEL = zurück, Zifferntasten 1–4 = Seite, 1 lang = Start
         if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '4') {
             page = (Page)(c - '1');
             view = V_PAGE;
@@ -784,27 +827,15 @@ class Shell : private concurrency::OSThread
 
         switch (view) {
         case V_MENU:
-            if (up && menuSel > 0)
-                menuSel--;
-            else if (down && menuSel + 1 < (int)menuItems.size())
-                menuSel++;
+            if (up)
+                menuSel = menuSel > 0 ? menuSel - 1 : (int)menuItems.size() - 1;
+            else if (down || (next && menuId == M_REPLY))
+                menuSel = (menuSel + 1) % (int)menuItems.size();
             else if (back || prev)
-                view = menuBack;
+                view = (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER) ? (openSettings(), V_MENU)
+                                                                                                          : menuBack;
             else if (ok)
                 menuSelect();
-            return 0;
-        case V_MSG:
-            if (up && scroll > 0)
-                scroll--;
-            else if (down)
-                scroll++;
-            else if (back || prev)
-                view = V_PAGE;
-            else if (ok && kiraMessages && msgIdx < kiraMessages->count()) {
-                const KiraMessage &m = kiraMessages->get(msgIdx);
-                bool dm = m.to != NODENUM_BROADCAST && !m.outgoing;
-                openReply(m.outgoing ? m.to : (dm ? m.from : NODENUM_BROADCAST), m.channel, V_MSG);
-            }
             return 0;
         case V_NODE:
             if (back || prev)
@@ -817,7 +848,7 @@ class Shell : private concurrency::OSThread
         }
 
         // Seiten
-        int count = listCount();
+        int count = page == P_MSGS ? (kiraMessages ? kiraMessages->count() : 0) : page == P_NODES ? nodeCount() : 0;
         if (next) {
             page = (Page)((page + 1) % P_COUNT);
         } else if (prev) {
@@ -829,16 +860,19 @@ class Shell : private concurrency::OSThread
         } else if (down && sel[page] + 1 < count) {
             sel[page]++;
         } else if (ok) {
-            if (page == P_MSGS) {
-                if (sel[P_MSGS] == 0) {
-                    to = NODENUM_BROADCAST;
-                    channel = 0;
-                    startEdit(V_PAGE);
-                } else {
-                    msgIdx = sel[P_MSGS] - 1;
-                    scroll = 0;
-                    view = V_MSG;
+            if (page == P_START) {
+                bool sent = nodeInfoModule && nodeInfoModule->sendOurNodeInfo(NODENUM_BROADCAST, true, 0, true);
+                showToast(sent ? L("Ping gesendet", "Ping sent") : L("Senden geht nicht", "Cannot send"));
+            } else if (page == P_MSGS) {
+                uint32_t target = NODENUM_BROADCAST;
+                uint8_t ch = 0;
+                if (kiraMessages && sel[P_MSGS] < kiraMessages->count()) {
+                    const KiraMessage &m = kiraMessages->get(sel[P_MSGS]);
+                    bool dm = m.to != NODENUM_BROADCAST && !m.outgoing;
+                    target = m.outgoing ? m.to : (dm ? m.from : NODENUM_BROADCAST);
+                    ch = m.channel;
                 }
+                openReply(target, ch, V_PAGE);
             } else if (page == P_NODES) {
                 auto v = nodes();
                 if (sel[P_NODES] < (int)v.size()) {
@@ -846,9 +880,8 @@ class Shell : private concurrency::OSThread
                     view = V_NODE;
                 }
             } else if (page == P_STATUS) {
-                statusSelect();
-            } else if (page == P_START) {
-                page = P_MSGS;
+                menuId = M_REPLY;
+                openSettings();
             }
         }
         if (page == P_MSGS && kiraMessages)
@@ -871,8 +904,11 @@ class Shell : private concurrency::OSThread
             showToast(b, 3000);
             if (settings().beep)
                 playBeep();
-            if (page == P_MSGS && view == V_PAGE)
+            if (view == V_PAGE) { // wie ThinkKiraSX: Nachrichtenseite mit der neuesten zeigen
+                page = P_MSGS;
+                sel[P_MSGS] = 0;
                 kiraMessages->markRead();
+            }
         }
         // T9: nach der Pause gilt das Zeichen als fertig (Unterstrich weg)
         if (view == V_EDIT && t9Key >= 0 && now - t9At > 900) {
