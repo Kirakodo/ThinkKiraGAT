@@ -1,7 +1,8 @@
 # Einbau in devsven.de (für die Website-Sitzung „DevSven Page“)
 
 Ziel: `https://devsven.de/Key/ThinkKiraGAT` → Unterseite `SUBPAGES/keylink/ThinkKiraGAT`.
-Aufbau wie bei ThinkKira M5. Bootstrap 5 und Font Awesome kommen von der einbettenden Seite.
+Tabs: **Beschreibung** (README) · **Loader** · **Designer**. Keine Tabs „Übersicht“ und „Konfigurator“ (beim GAT ohne Funktion).
+Bootstrap 5 und Font Awesome kommen von der einbettenden Seite.
 
 ## Einmalig hochladen
 
