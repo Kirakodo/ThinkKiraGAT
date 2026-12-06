@@ -1,0 +1,81 @@
+# ThinkKira GAT562: Release bauen, sobald ein Tag v* gepusht wird (z. B. v0.1.0).
+# Hängt Firmware (UF2 + Bluetooth-ZIP), Lösch-UF2, manifest.json, Loader und Designer an das Release.
+name: ThinkKira Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag, z. B. v0.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Version in README und Firmware prüfen
+        run: |
+          V="${TAG#v}"
+          grep -q "THINKKIRA_GAT_VERSION=\\\\\"$V\\\\\"" variants/nrf52840/ThinkKira-GAT562/platformio.ini || { echo "::error::platformio.ini der Variante hat nicht Version $V"; exit 1; }
+          grep -q "^# ThinkKiraGAT v$V" README.md || { echo "::error::README-Titel steht nicht auf v$V"; exit 1; }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio/.cache
+          key: pio-nrf52-${{ hashFiles('platformio.ini', 'variants/nrf52840/*.ini', 'variants/nrf52840/ThinkKira-GAT562/platformio.ini') }}
+      - name: PlatformIO installieren
+        run: pip install -r .github/actions/setup-base/requirements.txt
+      - name: Firmware bauen
+        run: pio run -e thinkkira_gat562
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Loader und Designer bauen
+        run: cd web/config && npm ci --ignore-scripts && npm run build
+      - name: Release-Dateien zusammenstellen
+        run: |
+          mkdir -p dist
+          B=.pio/build/thinkkira_gat562
+          cp $(ls $B/firmware-*.uf2 | head -1) dist/thinkkira-gat.uf2
+          cp $(ls $B/firmware-*.zip | head -1) dist/thinkkira-gat-ota.zip
+          cp bin/Meshtastic_nRF52_factory_erase_v3_S140_6.1.0.uf2 dist/thinkkira-gat-erase.uf2
+          VERSION="${TAG#v}"
+          ERASE=$(grep -q 'THINKKIRA_GAT_ERASE_REQUIRED=1' variants/nrf52840/ThinkKira-GAT562/platformio.ini && echo true || echo false)
+          cat > dist/manifest.json <<JSON
+          {
+            "name": "ThinkKira (GAT562 30S T9)",
+            "version": "${VERSION}",
+            "erase_required": ${ERASE},
+            "uf2": "thinkkira-gat.uf2",
+            "ota": "thinkkira-gat-ota.zip",
+            "erase": "thinkkira-gat-erase.uf2",
+            "release_url": "https://github.com/${{ github.repository }}/releases/tag/${TAG}"
+          }
+          JSON
+          cp web/config/dist/thinkkira-gat-loader.js web/config/dist/thinkkira-gat-loader.css web/config/dist/thinkkira-gat-designer.js web/config/dist/thinkkira-gat-designer.html dist/
+          (cd web && zip -r ../dist/thinkkira-gat-web.zip . -x "*/node_modules/*")
+          ls -la dist
+      - name: GitHub-Release anlegen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # erst als Entwurf mit allen Dateien, dann veröffentlichen: die Webseite sieht nie ein „neuestes“ Release ohne Dateien
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" --draft --title "ThinkKira GAT $TAG" --generate-notes
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --draft=false --latest
+          fi

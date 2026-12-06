@@ -1,0 +1,53 @@
+# ThinkKira GAT562: baut Firmware, Loader und Designer bei jedem Push/PR.
+# Die Meshtastic-Workflows wurden entfernt (bauen >100 Boards und brauchen Secrets).
+name: ThinkKira Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio/.cache
+          key: pio-nrf52-${{ hashFiles('platformio.ini', 'variants/nrf52840/*.ini', 'variants/nrf52840/ThinkKira-GAT562/platformio.ini') }}
+      - name: PlatformIO installieren
+        run: pip install -r .github/actions/setup-base/requirements.txt
+      - name: Firmware bauen
+        run: pio run -e thinkkira_gat562
+      - name: Dateien zeigen
+        run: ls -la .pio/build/thinkkira_gat562/ | grep -E "firmware|\.uf2|\.zip|\.hex"
+      - name: Firmware als Artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: thinkkira-gat-firmware
+          path: |
+            .pio/build/thinkkira_gat562/firmware-*.uf2
+            .pio/build/thinkkira_gat562/firmware-*.zip
+            .pio/build/thinkkira_gat562/firmware-*.hex
+          if-no-files-found: warn
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Loader und Designer bauen
+        run: cd web/config && npm ci --ignore-scripts && npm run build && ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thinkkira-gat-web
+          path: web/config/dist/
