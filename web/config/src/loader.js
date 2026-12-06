@@ -1,15 +1,17 @@
 // ThinkKira GAT Loader – Firmware fürs GAT562 30S T9 aus dem neuesten GitHub-Release aufspielen.
-// Das Gerät hat kein WLAN. Weg 1: USB (UF2-Laufwerk, Chrome/Edge können die Datei direkt draufschreiben),
+// Das Gerät hat kein WLAN. Weg 0: USB ohne Knopf (serielles DFU, dfu.js). Weg 1: USB (UF2-Laufwerk, Chrome/Edge können die Datei direkt draufschreiben),
 // Weg 2: Bluetooth (DFU-ZIP mit der App „nRF Device Firmware Update“). Komplett auf Deutsch.
 // Einbettung: <div id="tk-gat-loader" data-firmware="/pfad/zu/firmware.php"></div> + dieses Modul + CSS.
 // SPDX-License-Identifier: GPL-3.0-only
 import "./loader.css";
 import { el, icon, download } from "./ui.js";
+import { touch1200, waitBootPort, readDfuZip, flashDfu, BOOT_VID } from "./dfu.js";
 
 let root, fw, manifest = null, releases = [];
 let busy = false;
 const ui = {};
 const canWrite = typeof window !== "undefined" && "showDirectoryPicker" in window;
+const canSerial = typeof navigator !== "undefined" && "serial" in navigator;
 
 function setStatus(text, kind = "") {
   const cls = { ok: "alert alert-success", bad: "alert alert-danger", warn: "alert alert-warning" }[kind] || "text-muted";
@@ -25,6 +27,7 @@ function setProgress(pct, done = false) {
 function setBusy(b) {
   busy = b;
   ui.flash.disabled = b || !canWrite || !manifest;
+  ui.usb.disabled = b || !canSerial || !manifest;
   for (const x of ui.dl) x.disabled = b || !manifest;
 }
 
@@ -47,6 +50,7 @@ async function loadManifest() {
     ui.erase.checked = !!manifest.erase_required;
     ui.eraseHint.classList.toggle("d-none", !manifest.erase_required);
     setStatus(canWrite ? "Bereit." : "Dieser Browser kann nicht direkt aufs Gerät schreiben. Nimm Chrome oder Edge am PC, oder lade die Datei herunter und ziehe sie selbst aufs Laufwerk.", canWrite ? "" : "warn");
+    setUsbStatus(canSerial ? "Bereit." : "Dieser Browser kann kein USB (Web Serial). Nimm Chrome oder Edge am PC.", canSerial ? "" : "warn");
   } catch {
     manifest = null;
     ui.version.textContent = "nicht erreichbar";
@@ -103,7 +107,7 @@ async function pickDrive(text) {
   try {
     info = await (await (await dir.getFileHandle("INFO_UF2.TXT")).getFile()).text();
   } catch {
-    throw new Error("Im gewählten Ordner fehlt INFO_UF2.TXT. Bitte das Laufwerk des Geräts wählen (erscheint nach 2× Reset).");
+    throw new Error("Im gewählten Ordner fehlt INFO_UF2.TXT. Bitte das Laufwerk des Geräts wählen (erscheint nach „Update-Modus“ im Konfigurator oder 2× Reset).");
   }
   ui.info.replaceChildren(el("pre", { class: "small bg-light border rounded p-2 mt-3 mb-0" }, info.trim()));
   if (!/nRF52840/i.test(info)) throw new Error("Das Laufwerk gehört nicht zu einem nRF52840-Gerät (siehe INFO_UF2.TXT).");
@@ -122,7 +126,7 @@ async function flash() {
       let dir = await pickDrive("Laufwerk des Geräts wählen (Schritt 1 von 2: löschen) …");
       setStatus("Gerät wird komplett gelöscht …");
       await writeUf2(dir, "ERASE.UF2", er, 1, 30);
-      setStatus("Gelöscht. Warte, bis das Laufwerk wieder da ist (bei Bedarf noch mal 2× Reset drücken), dann das Laufwerk erneut wählen.", "warn");
+      setStatus("Gelöscht. Warte, bis das Laufwerk wieder da ist (bei Bedarf im Konfigurator noch mal „Update-Modus“ oder 2× Reset), dann das Laufwerk erneut wählen.", "warn");
       await new Promise((r) => setTimeout(r, 4000));
       dir = await pickDrive("Laufwerk erneut wählen (Schritt 2 von 2: Firmware) …");
       setStatus("Firmware wird aufgespielt …");
@@ -143,12 +147,83 @@ async function flash() {
   }
 }
 
+// ---------- USB ohne Knopf (serielles DFU) ----------
+function setUsbStatus(text, kind = "") {
+  const cls = { ok: "alert alert-success", bad: "alert alert-danger", warn: "alert alert-warning" }[kind] || "text-muted";
+  ui.usbStatus.className = "mt-3 mb-0 " + cls;
+  ui.usbStatus.textContent = text;
+}
+function setUsbProgress(pct, done = false) {
+  ui.usbProgress.classList.toggle("d-none", pct <= 0);
+  ui.usbBar.className = done ? "progress-bar bg-success" : "progress-bar progress-bar-striped progress-bar-animated";
+  ui.usbBar.style.width = pct + "%";
+  ui.usbBar.textContent = pct + " %";
+}
+const isBoot = (p) => {
+  const i = p.getInfo?.() ?? {};
+  return i.usbVendorId === BOOT_VID && (i.usbProductId & 0x8000) === 0;
+};
+// Wenn der Bootloader-Anschluss noch nicht freigegeben ist, braucht Chrome einen neuen Klick
+function askBootPort() {
+  return new Promise((resolve, reject) => {
+    ui.usbGrant.classList.remove("d-none");
+    ui.usbGrant.onclick = async () => {
+      try {
+        const p = await navigator.serial.requestPort({ filters: [{ usbVendorId: BOOT_VID }] });
+        ui.usbGrant.classList.add("d-none");
+        resolve(p);
+      } catch (e) {
+        ui.usbGrant.classList.add("d-none");
+        reject(e);
+      }
+    };
+  });
+}
+
+async function usbFlash() {
+  if (busy || !manifest || !canSerial) return;
+  setBusy(true);
+  setUsbProgress(0);
+  try {
+    setUsbStatus("Gerät in der Liste wählen (z. B. „GAT562“, „RAK4631“ oder „USB-Serial“) …");
+    let port = await navigator.serial.requestPort();
+    setUsbStatus("Lade Firmware …");
+    const pkg = await readDfuZip(await (await fetchBytes("thinkkira-gat-ota.zip")).buffer);
+    if (!isBoot(port)) {
+      setUsbStatus("Gerät wechselt in den Update-Modus …");
+      await touch1200(port);
+      await new Promise((r) => setTimeout(r, 1500));
+      port = await waitBootPort(8000);
+      if (!port) {
+        setUsbStatus("Noch ein Klick nötig: auf „Update-Anschluss wählen“ klicken und das Gerät erneut wählen.", "warn");
+        port = await askBootPort();
+      }
+    }
+    setUsbStatus("Firmware wird aufgespielt … Kabel nicht abziehen.");
+    await flashDfu(port, pkg, (p) => setUsbProgress(Math.max(1, p)));
+    setUsbProgress(100, true);
+    setUsbStatus(`Fertig. ThinkKira ${manifest.version} ist drauf, das Gerät startet neu.`, "ok");
+  } catch (e) {
+    setUsbProgress(0);
+    ui.usbGrant.classList.add("d-none");
+    if (e?.name === "NotFoundError" || e?.name === "AbortError") setUsbStatus("Abgebrochen.");
+    else setUsbStatus("Fehler: " + (e?.message || e) + " Tipp: Gerät abziehen, wieder anstecken und noch mal versuchen, oder unten den Weg über das Laufwerk nehmen.", "bad");
+  } finally {
+    setBusy(false);
+  }
+}
+
 function render() {
   ui.version = el("strong", {}, "…");
   ui.gh = el("a", { href: "https://github.com/Kirakodo/ThinkKiraGAT/releases", target: "_blank", rel: "noopener" }, "Änderungen");
   ui.ver = el("select", { class: "form-select form-select-sm w-auto d-inline-block ms-2", onchange: loadManifest }, el("option", { value: "" }, "Neueste Version"));
   ui.erase = el("input", { class: "form-check-input", type: "checkbox", id: "tk-gat-erase" });
   ui.eraseHint = el("div", { class: "form-text text-danger d-none" }, "Diese Version braucht ein gelöschtes Gerät. Einstellungen und Knoten gehen verloren.");
+  ui.usb = el("button", { type: "button", class: "btn btn-primary", onclick: usbFlash }, icon("bolt"), "Gerät verbinden und Firmware aufspielen");
+  ui.usbGrant = el("button", { type: "button", class: "btn btn-warning ms-2 d-none" }, icon("plug"), "Update-Anschluss wählen");
+  ui.usbBar = el("div", { class: "progress-bar", role: "progressbar", style: { width: "0%" } });
+  ui.usbProgress = el("div", { class: "progress mt-3 d-none", style: { height: "1.4rem" } }, ui.usbBar);
+  ui.usbStatus = el("p", { class: "mt-3 mb-0 text-muted" }, "Lade Release …");
   ui.flash = el("button", { type: "button", class: "btn btn-primary", onclick: flash }, icon("microchip"), "Laufwerk wählen und Firmware aufspielen");
   ui.bar = el("div", { class: "progress-bar", role: "progressbar", style: { width: "0%" } });
   ui.progress = el("div", { class: "progress mt-3 d-none", style: { height: "1.4rem" } }, ui.bar);
@@ -165,12 +240,29 @@ function render() {
       el(
         "fieldset",
         { class: "border rounded p-3 mb-3" },
-        el("legend", { class: "float-none w-auto px-1 fs-6 fw-bold" }, icon("usb", "fab fa-usb me-1"), "Per USB (empfohlen)"),
+        el("legend", { class: "float-none w-auto px-1 fs-6 fw-bold" }, icon("usb", "fab fa-usb me-1"), "Per USB ohne Knopfdruck (empfohlen)"),
+        el(
+          "ol",
+          { class: "tk-steps mb-3" },
+          el("li", {}, "Antenne dranlassen. Gerät einschalten und per USB-C an den PC stecken."),
+          el("li", {}, "Unten auf den Knopf klicken und das Gerät in der Liste wählen."),
+          el("li", {}, "Das Gerät springt selbst in den Update-Modus. Falls Chrome noch mal fragt: „Update-Anschluss wählen“ klicken und das Gerät erneut wählen."),
+          el("li", {}, "Warten bis 100 %. Das Gerät startet neu. Einstellungen bleiben erhalten."),
+        ),
+        ui.usb,
+        ui.usbGrant,
+        ui.usbProgress,
+        ui.usbStatus,
+      ),
+      el(
+        "fieldset",
+        { class: "border rounded p-3 mb-3" },
+        el("legend", { class: "float-none w-auto px-1 fs-6 fw-bold" }, icon("hdd"), "Per USB-Laufwerk (Ersatzweg, auch zum Löschen)"),
         el(
           "ol",
           { class: "tk-steps mb-3" },
           el("li", {}, "Antenne dranlassen. Gerät per USB-C an den PC stecken."),
-          el("li", {}, "Reset-Knopf im kleinen Loch neben der USB-Buchse ", el("strong", {}, "2× schnell"), " drücken. Ein Laufwerk erscheint (Name z. B. „RAK4631“ oder „GAT562“)."),
+          el("li", {}, "Laufwerk öffnen: im ", el("strong", {}, "Konfigurator → System → „Update-Modus (USB-Laufwerk)“"), " klicken. Ohne Konfigurator: Reset-Knopf ", el("strong", {}, "2× schnell"), " drücken. Ein Laufwerk erscheint (Name z. B. „RAK4631“ oder „GAT562“)."),
           el("li", {}, "Unten auf den Knopf klicken und das ", el("strong", {}, "Laufwerk selbst"), " wählen (nicht einen Ordner darin). Chrome fragt, ob es schreiben darf: „Änderungen speichern“ / „Zulassen“."),
           el("li", {}, "Fertig, wenn das Laufwerk verschwindet und das Gerät neu startet."),
         ),
@@ -192,7 +284,7 @@ function render() {
           el("li", {}, "Nicht für die Erstinstallation: dafür USB nehmen."),
         ),
       ),
-      el("fieldset", { class: "border rounded p-3" }, el("legend", { class: "float-none w-auto px-1 fs-6 fw-bold" }, icon("download"), "Dateien zum Herunterladen"), el("div", {}, ...ui.dl), el("div", { class: "form-text" }, "UF2-Datei kannst du auch selbst aufs Laufwerk ziehen (nach 2× Reset). Lösch-Datei zuerst, wenn das Gerät komplett geleert werden soll.")),
+      el("fieldset", { class: "border rounded p-3" }, el("legend", { class: "float-none w-auto px-1 fs-6 fw-bold" }, icon("download"), "Dateien zum Herunterladen"), el("div", {}, ...ui.dl), el("div", { class: "form-text" }, "UF2-Datei kannst du auch selbst aufs Laufwerk ziehen. Lösch-Datei zuerst, wenn das Gerät komplett geleert werden soll.")),
     ),
   );
   setBusy(false);

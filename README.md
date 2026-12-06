@@ -24,8 +24,12 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 
 ## Aufspielen
 
+**Ohne Knopf (empfohlen):** Gerät per USB-C an den PC, im Loader „Gerät verbinden und Firmware aufspielen“ klicken (Chrome/Edge). Das Gerät springt selbst in den Update-Modus.
+
+**Über das Laufwerk (auch zum Komplett-Löschen):**
+
 1. Antenne dran, Gerät per USB-C an den PC.
-2. Reset-Knopf neben USB-C **2× schnell** drücken, ein Laufwerk erscheint.
+2. Laufwerk öffnen: im Konfigurator „Update-Modus“ klicken oder Reset-Knopf 2× schnell drücken.
 3. Vorher sichern: `CURRENT.UF2` vom Laufwerk kopieren (Original-Firmware).
 4. `thinkkira-gat.uf2` aus dem Release aufs Laufwerk ziehen. Das Gerät startet neu.
 
