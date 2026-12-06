@@ -910,3 +910,6 @@ extern std::string functionSymbolString;
 extern std::unique_ptr<graphics::Screen> screen;
 
 #endif
+
+// ThinkKira: feste Oberflächentexte auf Deutsch (nach allen Display-Headern laden)
+#include "graphics/KiraTr.h"

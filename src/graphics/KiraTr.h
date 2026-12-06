@@ -1,12 +1,11 @@
 // ThinkKira GAT – Geräteoberfläche auf Deutsch (umschaltbar auf Englisch über uiconfig.language).
-// Wird per build_src_flags „-include graphics/KiraTr.h“ in jede Quelldatei des Projekts geladen:
-// zuerst OLEDDisplay.h (damit die Bibliothek unverändert bleibt), danach leiten die Makros alle Texte, die
-// gezeichnet oder vermessen werden, durch kiraTr(). Nachrichten-Inhalte laufen über EmoteRenderer (dort aus).
+// Wird am Ende von Screen.h geladen (nach OLEDDisplay.h, damit die Bibliothek unverändert bleibt). Danach leiten
+// die Makros alle Texte, die gezeichnet oder vermessen werden, durch kiraTr(). Nachrichten-Inhalte laufen über
+// EmoteRenderer (dort aus).
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #if defined(__cplusplus) && defined(THINKKIRA_GAT)
 #include <Arduino.h>
-#include <OLEDDisplay.h>
 
 bool kiraGerman();
 const char *kiraTr(const char *s);

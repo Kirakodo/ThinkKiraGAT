@@ -50,6 +50,7 @@ function setBusy(b) {
   ui.read.disabled = b || !canSerial;
   ui.backup.disabled = b || !canSerial || !canDrive;
   ui.restore.disabled = b || !canSerial || !canDrive;
+  if (ui.langBtn) ui.langBtn.disabled = b || !canSerial;
 }
 
 let lastInfo = [];
@@ -226,6 +227,60 @@ function meshSections(c) {
 }
 const usbId = () => (dev ? (dev.vid ?? 0).toString(16).padStart(4, "0") + ":" + (dev.pid ?? 0).toString(16).padStart(4, "0") : "–");
 
+// ---------- Sprache am Gerät ----------
+// Admin-Nachricht store_ui_config (Feld 46) mit version 7777 = „nur Sprache“ (ThinkKira-Firmware ab 0.1.4)
+const LANG = { de: 2, en: 0 };
+const langValue = () => ui.lang?.value || "de";
+function langPacket(code) {
+  const inner = [0x08, 0xe1, 0x3c, 0x58, LANG[code] ?? 2];
+  return new Uint8Array([0xf2, 0x02, inner.length, ...inner]);
+}
+async function sendLang(port, code) {
+  const c = await meshOpen(port);
+  try {
+    await c.device.sendPacket(langPacket(code), Protobuf.Portnums.PortNum.ADMIN_APP, "self").catch(() => {});
+    await sleep(800);
+  } finally {
+    await meshClose(c);
+  }
+}
+// nach dem Aufspielen: warten, bis die Firmware wieder per USB da ist, dann Sprache setzen
+async function setLangAfterInstall() {
+  const code = langValue();
+  setStatus("Warte auf den Neustart, dann Sprache einstellen …");
+  const t0 = Date.now();
+  let port = null;
+  while (!port && Date.now() - t0 < 25000) {
+    await sleep(1000);
+    const ports = await navigator.serial.getPorts();
+    port = ports.find((p) => {
+      const i = p.getInfo?.() ?? {};
+      return !isBoot(p) && (dev ? i.usbVendorId === dev.vid && i.usbProductId === dev.pid : i.usbVendorId === BOOT_VID);
+    });
+  }
+  if (!port) return false;
+  await sleep(3000); // Firmware fertig starten lassen
+  try {
+    await sendLang(port, code);
+    dev.port = port;
+    return true;
+  } catch {
+    return false;
+  }
+}
+function applyLang() {
+  run(async () => {
+    try {
+      localStorage.setItem("tk-gat-lang", langValue());
+    } catch {}
+    const port = await devicePort();
+    setStatus("Sprache am Gerät wird eingestellt …");
+    await sendLang(port, langValue());
+    setProgress(100, true);
+    setStatus("Sprache eingestellt: " + (langValue() === "de" ? "Deutsch" : "English") + ".", "ok");
+  });
+}
+
 // ---------- Laufwerk (UF2) ----------
 // Gerät per Meshtastic-Befehl als Laufwerk öffnen, dann das Laufwerk wählen lassen
 async function openDrive(text) {
@@ -401,7 +456,12 @@ function install() {
     setProgress(100, true);
     lastInfo = [];
     ui.info.replaceChildren();
-    setStatus("Fertig! " + name + " ist installiert. Das Gerät startet neu.", "ok");
+    if (src === "file") return setStatus("Fertig! " + name + " ist installiert. Das Gerät startet neu.", "ok");
+    const langOk = await setLangAfterInstall();
+    setStatus(
+      "Fertig! " + name + " ist installiert." + (langOk ? " Sprache: " + (langValue() === "de" ? "Deutsch" : "English") + "." : " Sprache bitte mit „Sprache einstellen“ setzen (Standard: Deutsch)."),
+      "ok",
+    );
   });
 }
 
@@ -490,6 +550,16 @@ function mount() {
   ui.src = el("select", { id: "tk-gat-src", class: "form-select", onchange: sourceChanged }, el("option", { value: "tk:latest" }, "ThinkKira GAT (neueste, empfohlen)"));
   ui.own = el("input", { type: "file", accept: ".zip,.uf2", class: "form-control", "aria-label": "Firmware-Datei", onchange: () => setBusy(busy) });
   ui.ownBox = el("div", { class: "mt-2" }, ui.own);
+  ui.lang = el("select", { id: "tk-gat-lang", class: "form-select w-auto d-inline-block me-2" }, el("option", { value: "de" }, "Deutsch"), el("option", { value: "en" }, "English"));
+  try {
+    ui.lang.value = localStorage.getItem("tk-gat-lang") || "de";
+  } catch {}
+  ui.lang.addEventListener("change", () => {
+    try {
+      localStorage.setItem("tk-gat-lang", ui.lang.value);
+    } catch {}
+  });
+  ui.langBtn = el("button", { type: "button", class: "btn btn-outline-secondary", onclick: applyLang }, icon("language"), "Sprache einstellen");
   ui.ownBox.hidden = true;
   ui.srcHint = el("div", { class: "form-text mb-2" });
   ui.click = el("button", { type: "button", class: "btn btn-warning mt-3" });
@@ -518,6 +588,9 @@ function mount() {
       ui.src,
       ui.ownBox,
       ui.srcHint,
+      el("label", { class: "form-label", for: "tk-gat-lang" }, "Sprache am Gerät / Device language"),
+      el("div", { class: "mb-1" }, ui.lang, ui.langBtn),
+      el("div", { class: "form-text mb-3" }, "Wird nach dem Installieren automatisch eingestellt. „Sprache einstellen“ ändert sie sofort, ohne neu zu installieren."),
       el("div", { class: "form-check mb-3" }, ui.erase, el("label", { class: "form-check-label", for: "tk-gat-erase" }, "Gerät vorher komplett löschen (löscht alle Einstellungen, Knoten und Nachrichten)"), ui.eraseHint),
       el(
         "p",
