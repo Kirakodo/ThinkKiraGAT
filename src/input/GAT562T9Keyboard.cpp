@@ -104,6 +104,16 @@ void GAT562T9Keyboard::released()
     uint32_t now = millis();
     int32_t held_interval = now - last_tap;
     last_tap = now;
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+    // Kira-Oberfläche: Rohtasten. Kurz = '1'…'9', '*', '0', '#'; lang (0,7 s) = 'a' + Tastennummer (kbI2c lässt nur < 128 durch).
+    // Mehrfach-Tippen macht die Oberfläche selbst (mit Vorschau).
+    {
+        static const char raw[_GAT_NUM_KEYS] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'};
+        queueEvent(held_interval > 700 ? (uint8_t)('a' + last_key) : (uint8_t)raw[last_key]);
+        last_key = UINT8_MAX;
+        return;
+    }
+#endif
     if (held_interval > _GAT_LONG_PRESS) {
         if (GATLongPressMap[last_key] != Key::NONE)
             queueEvent(GATLongPressMap[last_key]);

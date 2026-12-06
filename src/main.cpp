@@ -60,6 +60,9 @@
 #if HAS_SCREEN
 #include "MessageStore.h"
 #endif
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+#include "custom/KiraShell.h"
+#endif
 
 #ifdef ARCH_ESP32
 #include "freertosinc.h"
@@ -413,7 +416,7 @@ void setup()
 #endif
 
     concurrency::hasBeenSetup = true;
-#if HAS_SCREEN
+#if HAS_SCREEN || defined(THINKKIRA_GAT)
     meshtastic_Config_DisplayConfig_OledType screen_model =
         meshtastic_Config_DisplayConfig_OledType::meshtastic_Config_DisplayConfig_OledType_OLED_AUTO;
 #endif
@@ -713,7 +716,7 @@ void setup()
     }
 #endif
 
-#if HAS_SCREEN
+#if HAS_SCREEN || defined(THINKKIRA_GAT)
     auto screenInfo = i2cScanner->firstScreen();
     screen_found = screenInfo.type != ScanI2C::DeviceType::NONE ? screenInfo.address : ScanI2C::ADDRESS_NONE;
 
@@ -1031,7 +1034,7 @@ void setup()
         setenv("TZ", config.device.tzdef, 1);
     } else {
         if (strncmp((const char *)slipstreamTZString, "tzpl", 4) == 0) {
-#ifdef THINKKIRA
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
             strcpy(config.device.tzdef, "CET-1CEST,M3.5.0,M10.5.0/3"); // ThinkKira: Deutschland als Vorgabe
             setenv("TZ", config.device.tzdef, 1);
 #else
@@ -1112,6 +1115,10 @@ void setup()
 
     // Now that the mesh service is created, create any modules
     setupModules();
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+    // ThinkKira GAT: eigene Kira-Oberfläche auf dem OLED (src/custom/KiraShell.cpp)
+    ThinkKira::setupShell(screen_found.port != ScanI2C::I2CPort::NO_I2C ? screen_found.address : 0x3C, (int)screen_model);
+#endif
 
 #if !MESHTASTIC_EXCLUDE_WAYPOINT
     waypointStore.loadFromFlash();

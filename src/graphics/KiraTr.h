@@ -4,7 +4,7 @@
 // EmoteRenderer (dort aus).
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#if defined(__cplusplus) && defined(THINKKIRA_GAT)
+#if defined(__cplusplus) && defined(THINKKIRA_GAT) && HAS_SCREEN
 #include <Arduino.h>
 
 bool kiraGerman();

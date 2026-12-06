@@ -1,6 +1,7 @@
 // ThinkKira GAT – Übersetzung der Geräteoberfläche (Englisch → Deutsch), siehe KiraTr.h.
 // SPDX-License-Identifier: GPL-3.0-only
-#ifdef THINKKIRA_GAT
+#include "configuration.h"
+#if defined(THINKKIRA_GAT) && HAS_SCREEN
 #include "KiraTr.h"
 #include "KiraTrTable.h"
 #include "NodeDB.h"

@@ -68,6 +68,9 @@
 #endif
 // Unguarded: serialConfigIsValid() is needed on every platform. The class stays guarded in the header.
 #include "SerialModule.h"
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+#include "custom/KiraSettings.h"
+#endif
 
 AdminModule *adminModule;
 
@@ -1898,7 +1901,7 @@ void AdminModule::saveChanges(int saveWhat, bool shouldReboot)
 
 void AdminModule::handleStoreDeviceUIConfig(const meshtastic_DeviceUIConfig &uicfg)
 {
-#if HAS_SCREEN
+#if HAS_SCREEN || defined(THINKKIRA_GAT)
 #ifdef THINKKIRA_GAT
     // ThinkKira-Loader: version 7777 = nur die Sprache ändern, Rest behalten; sofort wirksam
     if (uicfg.version == 7777) {
@@ -1907,8 +1910,12 @@ void AdminModule::handleStoreDeviceUIConfig(const meshtastic_DeviceUIConfig &uic
         uiconfig = uicfg;
     }
     nodeDB->saveProto("/prefs/uiconfig.proto", meshtastic_DeviceUIConfig_size, &meshtastic_DeviceUIConfig_msg, &uiconfig);
+#if HAS_SCREEN
     if (screen)
         screen->setFrames(graphics::Screen::FOCUS_PRESERVE);
+#else
+    ThinkKira::setLang(uiconfig.language == meshtastic_Language_ENGLISH); // eigene Kira-Oberfläche
+#endif
 #else
     nodeDB->saveProto("/prefs/uiconfig.proto", meshtastic_DeviceUIConfig_size, &meshtastic_DeviceUIConfig_msg, &uicfg);
 #endif

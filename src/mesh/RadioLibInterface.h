@@ -7,10 +7,10 @@
 #include <RadioLib.h>
 #include <sys/types.h>
 
-#ifdef THINKKIRA
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
 namespace ThinkKira
 {
-uint8_t radioSyncWord(); // THINKKIRA: src/custom/core/KiraSettings.cpp
+uint8_t radioSyncWord(); // THINKKIRA: src/custom/core/KiraSettings.cpp, GAT: src/custom/KiraSettings.cpp
 }
 #endif
 
@@ -145,7 +145,7 @@ class RadioLibInterface : public RadioInterface, protected concurrency::Notified
      * We now use 0x2b (so that someday we can possibly use NOT 2b - because that would be funny pun).  We will be staying with
      * this code for a long time.
      */
-#ifdef THINKKIRA
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
     const uint8_t syncWord = ThinkKira::radioSyncWord(); // THINKKIRA: 0x2B (Meshtastic) oder 0x24 (Kira-Funk)
 #else
     const uint8_t syncWord = 0x2b;

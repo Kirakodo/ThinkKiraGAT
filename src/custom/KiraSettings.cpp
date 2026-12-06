@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#ifdef THINKKIRA_GAT
+#include "KiraSettings.h"
+#include "FSCommon.h"
+#include "SPILock.h"
+#include "configuration.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace ThinkKira
+{
+
+static Settings current;
+static bool loaded = false;
+static const char *PATH = "/kira/settings.txt";
+
+static void parseLine(char *s)
+{
+    char *eq = strchr(s, '=');
+    if (!eq)
+        return;
+    *eq = 0;
+    const char *key = s, *val = eq + 1;
+    if (!strcmp(key, "radio"))
+        current.radioMode = !strcmp(val, "meshtastic") ? RADIO_MESHTASTIC : RADIO_KIRA;
+    else if (!strcmp(key, "lang"))
+        current.lang = !strcmp(val, "en") ? 1 : 0;
+    else if (!strcmp(key, "lightoff"))
+        current.lightOff = (uint8_t)(atoi(val) % 5);
+    else if (!strcmp(key, "beep"))
+        current.beep = atoi(val) ? 1 : 0;
+    else if (!strcmp(key, "replies"))
+        setReplies(val);
+}
+
+Settings &settings()
+{
+    if (loaded)
+        return current;
+    loaded = true;
+#ifdef FSCom
+    concurrency::LockGuard g(spiLock);
+    File f = FSCom.open(PATH, FILE_O_READ);
+    if (!f)
+        return current;
+    char line[200];
+    size_t n = 0;
+    while (f.available()) {
+        int c = f.read();
+        if (c < 0)
+            break;
+        if (c == '\n' || n >= sizeof(line) - 1) {
+            line[n] = 0;
+            if (n && line[n - 1] == '\r')
+                line[n - 1] = 0;
+            parseLine(line);
+            n = 0;
+            continue;
+        }
+        line[n++] = (char)c;
+    }
+    if (n) {
+        line[n] = 0;
+        parseLine(line);
+    }
+    f.close();
+#endif
+    return current;
+}
+
+bool saveSettings()
+{
+#ifdef FSCom
+    Settings &s = settings();
+    concurrency::LockGuard g(spiLock);
+    FSCom.mkdir("/kira");
+    FSCom.remove(PATH); // nRF52: FILE_O_WRITE hängt sonst an
+    File f = FSCom.open(PATH, FILE_O_WRITE);
+    if (!f)
+        return false;
+    f.printf("radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\n", s.radioMode == RADIO_KIRA ? "kira" : "meshtastic",
+             s.lang ? "en" : "de", s.lightOff, s.beep, s.replies);
+    f.flush();
+    f.close();
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool setReplies(const char *r)
+{
+    if (!r || strlen(r) >= sizeof(current.replies))
+        return false;
+    strcpy(current.replies, r);
+    return true;
+}
+
+uint32_t lightOffMs()
+{
+    static const uint32_t ms[] = {15000, 30000, 60000, 300000, 0};
+    return ms[settings().lightOff % 5];
+}
+
+const char *radioModeName(RadioMode m)
+{
+    return m == RADIO_KIRA ? "Kira-Funk" : "Meshtastic";
+}
+
+uint8_t radioSyncWord()
+{
+    return settings().radioMode == RADIO_KIRA ? SYNC_KIRA : SYNC_MESHTASTIC;
+}
+
+void setLang(bool english)
+{
+    settings().lang = english ? 1 : 0;
+    saveSettings();
+}
+
+} // namespace ThinkKira
+#endif

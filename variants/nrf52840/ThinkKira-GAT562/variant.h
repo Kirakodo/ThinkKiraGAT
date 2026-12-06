@@ -97,7 +97,7 @@ static const uint8_t SCK = PIN_SPI_SCK;
 #define PIN_WIRE_SCL (14)
 
 // Display: 1,3" OLED 128×64 (SSD1306 oder SH1106, Meshtastic erkennt den Typ selbst)
-#define HAS_SCREEN 1
+#define HAS_SCREEN 0 // eigene Kira-Oberfläche (src/custom/KiraShell.cpp) statt Meshtastic-Bildschirm
 
 // QSPI-Flash
 #define PIN_QSPI_SCK 3
