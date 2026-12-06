@@ -594,6 +594,29 @@ class Shell : private concurrency::OSThread
         items.push_back(L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"));
         openMenu(M_REPLY, L("Antwort w\xC3\xA4hlen", "Choose reply"), items, back);
     }
+    void statusItems(std::vector<std::string> &items)
+    {
+        char b[48];
+        int mv = powerStatus ? powerStatus->getBatteryVoltageMv() : 0;
+        if (powerStatus && powerStatus->getHasBattery())
+            snprintf(b, sizeof(b), "%s %d%% (%d.%02d V)", L("Akku", "Battery"), powerStatus->getBatteryChargePercent(), mv / 1000,
+                     (mv % 1000) / 10);
+        else
+            snprintf(b, sizeof(b), "%s", L("Akku: kein Wert", "Battery: no value"));
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("Funk", "Radio"), radioModeName(settings().radioMode));
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("Sprache", "Language"), settings().lang ? "English" : "Deutsch");
+        items.push_back(b);
+        static const char *const lo[] = {"15 s", "30 s", "1 min", "5 min", "-"};
+        snprintf(b, sizeof(b), "%s: %s", L("Anzeige aus", "Screen off"),
+                 settings().lightOff == 4 ? L("nie", "never") : lo[settings().lightOff % 5]);
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("T\xC3\xB6ne", "Sounds"), settings().beep ? L("an", "on") : L("aus", "off"));
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s", L("Neustart / Aus", "Restart / Off"));
+        items.push_back(b);
+    }
     void openSettings()
     {
         std::vector<std::string> items;
