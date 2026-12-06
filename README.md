@@ -2,7 +2,7 @@
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft), ein LoRa-Funkgerät mit T9-Tastatur.
 
-> **Stand: noch keine Firmware, noch kein Release.** Das Repo wird gerade aufgesetzt. Erste Version wird 0.1.0.
+> **Stand: 0.1.0 in Arbeit, noch kein Release.** Erste Firmware baut auf Meshtastic auf (wie ThinkKira M5), mit eigener Variante fürs GAT562 und T9-Tastatur. Pins sind noch am echten Gerät zu prüfen.
 
 Versionen: `0.<Phase>.<Fix>`. 1.0.0 kommt, wenn alles stabil läuft.
 
@@ -96,15 +96,21 @@ Die Reihenfolge kann sich noch ändern.
 
 **Per USB (UF2)**
 1. 2× Reset drücken, Laufwerk erscheint.
-2. `.uf2`-Datei auf das Laufwerk ziehen.
+2. `thinkkira-gat.uf2` aus dem Release auf das Laufwerk ziehen (oder im Loader auf der KeyLink-Seite „Laufwerk wählen“).
 3. Gerät startet von selbst neu.
 
 Zurück zum Original: genauso, nur mit der gesicherten `CURRENT.UF2`.
 
 **Per Bluetooth (BLE-OTA)**
 1. App „nRF Device Firmware Update“ (Nordic) oder „MTools BLE“ öffnen.
-2. Gerät wählen, DFU-`.zip` auswählen, starten.
+2. Gerät wählen, `thinkkira-gat-ota.zip` aus dem Release auswählen, starten.
+
+**Komplett löschen** (nur wenn nötig): zuerst `thinkkira-gat-erase.uf2` aufs Laufwerk, danach wieder 2× Reset und die Firmware.
+
+## Designer
+
+Oberfläche fürs 128×64-Display ohne Gerät entwerfen: Seiten an/aus und Reihenfolge, Bausteine der Startseite, Schnellantworten (Tasten 1–9). Ergebnis als Design-Datei `thinkkira-gat-design.json`. Übertragen aufs Gerät kommt mit einer späteren Version.
 
 ## Lizenz
 
-Folgt mit der ersten Firmware.
+GPL-3.0. Basiert auf [Meshtastic](https://github.com/meshtastic/firmware).
