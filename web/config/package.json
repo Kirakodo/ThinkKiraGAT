@@ -1,0 +1,15 @@
+{
+  "name": "thinkkira-gat-web",
+  "version": "0.1.0",
+  "description": "ThinkKira GAT562 – Loader und Designer",
+  "private": true,
+  "scripts": {
+    "build": "vite build -c vite.loader.config.js && vite build -c vite.designer.config.js && node tools/offline-html.mjs",
+    "dev": "vite"
+  },
+  "license": "GPL-3.0-only",
+  "devDependencies": {
+    "vite": "^8.4.0"
+  },
+  "type": "module"
+}
