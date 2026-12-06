@@ -1,15 +1,27 @@
-# ThinkKiraGAT v0.1.4
+# ThinkKiraGAT v0.2.0
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.1.4.** Erste Version auf Basis von Meshtastic, mit eigener Geräte-Variante und T9-Tastatur. Pins werden noch am Gerät geprüft.
+> **Stand: v0.2.0.** Eigene Kira-Oberfläche (Bedienung und Aussehen wie ThinkKiraSX), Meshtastic nur noch als Funk-Unterbau.
 
 ## Was geht
 
-- Nachrichten senden und empfangen über LoRa (Meshtastic-kompatibel, EU868)
-- T9-Tastatur: tippen wie am alten Handy, DEL löscht, Steuerkreuz zum Blättern
-- GPS (L76K), Akkuanzeige, Buzzer
-- Update per USB (UF2) oder Bluetooth
+- Kira-Funk (wie ThinkKiraM5 und ThinkKiraSX) oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
+- Seiten Start, Nachrichten, Knoten, Status
+- Nachrichten lesen, Schnellantworten, eigene Texte mit T9
+- Deutsch oder Englisch (am Gerät oder im Loader)
+- Update per USB (ohne Knopf) oder Bluetooth
+
+## Bedienung
+
+| Taste | Wirkung |
+|---|---|
+| rechts / links | nächste / vorige Seite |
+| hoch / runter | Eintrag wählen |
+| Mitte | Start: Ping senden · Nachrichten: Antwort wählen · Knoten: öffnen · Status: Einstellungen |
+| DEL | zurück (beim Schreiben: Zeichen löschen) |
+| 1–4 | direkt zu Start, Nachrichten, Knoten, Status |
+| Schreiben | T9 wie am alten Handy, * = abc/Abc/ABC/123, Taste lang = Ziffer, Mitte = senden |
 
 ## Geplant
 
