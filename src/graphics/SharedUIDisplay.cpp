@@ -203,7 +203,7 @@ void drawCommonHeader(OLEDDisplay *display, int16_t x, int16_t y, const char *ti
 #endif
 
         // === Screen Title ===
-        const char *headerTitle = titleStr ? titleStr : "";
+        const char *headerTitle = KIRA_TR(titleStr ? titleStr : "");
         const int titleWidth = UIRenderer::measureStringWithEmotes(display, headerTitle);
         const int titleX = (SCREEN_WIDTH - titleWidth) / 2;
 #if GRAPHICS_TFT_COLORING_ENABLED

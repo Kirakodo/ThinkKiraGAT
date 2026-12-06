@@ -99,7 +99,12 @@ EXT_RAM_BSS_ATTR meshtastic_DeviceState devicestate;
 meshtastic_MyNodeInfo &myNodeInfo = devicestate.my_node;
 meshtastic_NodeDatabase nodeDatabase;
 meshtastic_LocalConfig config;
+#ifdef THINKKIRA_GAT
+// ThinkKira: Oberfläche standardmäßig Deutsch (Loader kann auf Englisch umstellen)
+meshtastic_DeviceUIConfig uiconfig{.screen_brightness = 153, .screen_timeout = 30, .language = meshtastic_Language_GERMAN};
+#else
 meshtastic_DeviceUIConfig uiconfig{.screen_brightness = 153, .screen_timeout = 30};
+#endif
 meshtastic_LocalModuleConfig moduleConfig;
 meshtastic_ChannelFile channelFile;
 

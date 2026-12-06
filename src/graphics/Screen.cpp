@@ -332,12 +332,25 @@ void Screen::showOverlayBanner(const BannerOverlayOptions &banner_overlay_option
     EINK_ADD_FRAMEFLAG(dispdev, DEMAND_FAST); // Skip full refresh for all overlay menus
 #endif
     // Store the message and set the expiration timestamp
-    strncpy(NotificationRenderer::alertBannerMessage, banner_overlay_options.message, 255);
+    strncpy(NotificationRenderer::alertBannerMessage, KIRA_TR(banner_overlay_options.message), 255);
     NotificationRenderer::parseBannerMessageWithFonts(NotificationRenderer::alertBannerMessage);
     NotificationRenderer::alertBannerMessage[255] = '\0'; // Ensure null termination
     NotificationRenderer::alertBannerUntil =
         (banner_overlay_options.durationMs == 0) ? 0 : Time::timerEndsAtMillis(banner_overlay_options.durationMs);
-    NotificationRenderer::optionsArrayPtr = banner_overlay_options.optionsArrayPtr;
+#ifdef THINKKIRA_GAT
+    // Menü-Einträge übersetzen (eigene Kopien, die Puffer von kiraTr wechseln)
+    static const char *trOpts[64];
+    static char trBuf[64][40];
+    if (banner_overlay_options.optionsArrayPtr && banner_overlay_options.optionsCount <= 64 && kiraGerman()) {
+        for (uint8_t i = 0; i < banner_overlay_options.optionsCount; i++) {
+            strncpy(trBuf[i], kiraTr(banner_overlay_options.optionsArrayPtr[i]), sizeof(trBuf[i]) - 1);
+            trBuf[i][sizeof(trBuf[i]) - 1] = '\0';
+            trOpts[i] = trBuf[i];
+        }
+        NotificationRenderer::optionsArrayPtr = trOpts;
+    } else
+#endif
+        NotificationRenderer::optionsArrayPtr = banner_overlay_options.optionsArrayPtr;
     NotificationRenderer::optionsEnumPtr = banner_overlay_options.optionsEnumPtr;
     NotificationRenderer::alertBannerOptions = banner_overlay_options.optionsCount;
     NotificationRenderer::alertBannerCallback = banner_overlay_options.bannerCallback;
@@ -358,7 +371,7 @@ void Screen::showNodePicker(const char *message, uint32_t durationMs, std::funct
 #endif
     nodeDB->pause_sort(true);
     // Store the message and set the expiration timestamp
-    strncpy(NotificationRenderer::alertBannerMessage, message, 255);
+    strncpy(NotificationRenderer::alertBannerMessage, KIRA_TR(message), 255);
     NotificationRenderer::alertBannerMessage[255] = '\0'; // Ensure null termination
     NotificationRenderer::alertBannerUntil = (durationMs == 0) ? 0 : Time::timerEndsAtMillis(durationMs);
     NotificationRenderer::alertBannerCallback = bannerCallback;
@@ -380,7 +393,7 @@ void Screen::showNumberPicker(const char *message, uint32_t durationMs, uint8_t 
     EINK_ADD_FRAMEFLAG(dispdev, DEMAND_FAST); // Skip full refresh for all overlay menus
 #endif
     // Store the message and set the expiration timestamp
-    strncpy(NotificationRenderer::alertBannerMessage, message, 255);
+    strncpy(NotificationRenderer::alertBannerMessage, KIRA_TR(message), 255);
     NotificationRenderer::alertBannerMessage[255] = '\0'; // Ensure null termination
     NotificationRenderer::alertBannerUntil = (durationMs == 0) ? 0 : Time::timerEndsAtMillis(durationMs);
     NotificationRenderer::alertBannerCallback = bannerCallback;
@@ -409,7 +422,7 @@ void Screen::showAlphanumericPicker(const char *message, const char *initialText
     if (length >= sizeof(NotificationRenderer::alphanumericValue))
         length = sizeof(NotificationRenderer::alphanumericValue) - 1;
 
-    strncpy(NotificationRenderer::alertBannerMessage, message, 255);
+    strncpy(NotificationRenderer::alertBannerMessage, KIRA_TR(message), 255);
     NotificationRenderer::alertBannerMessage[255] = '\0'; // Ensure null termination
     NotificationRenderer::alertBannerUntil = (durationMs == 0) ? 0 : Time::timerEndsAtMillis(durationMs);
     NotificationRenderer::textInputCallback = bannerCallback;
@@ -449,7 +462,7 @@ void Screen::showTextInput(const char *header, const char *initialText, uint32_t
     NotificationRenderer::textInputCallback = textCallback;
 
     // Store the message and set the expiration timestamp (use same pattern as other notifications)
-    strncpy(NotificationRenderer::alertBannerMessage, header ? header : "Text Input", 255);
+    strncpy(NotificationRenderer::alertBannerMessage, KIRA_TR(header ? header : "Text Input"), 255);
     NotificationRenderer::alertBannerMessage[255] = '\0';
     NotificationRenderer::alertBannerUntil = (durationMs == 0) ? 0 : Time::timerEndsAtMillis(durationMs);
     NotificationRenderer::pauseBanner = false;

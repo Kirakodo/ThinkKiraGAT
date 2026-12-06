@@ -5,6 +5,13 @@
 #include <algorithm>
 #include <cstring>
 
+// Nachrichten und Namen laufen hier durch: nie übersetzen (ThinkKira-Übersetzung nur für feste Oberflächentexte)
+#ifdef THINKKIRA_GAT
+#undef drawString
+#undef drawStringMaxWidth
+#undef getStringWidth
+#endif
+
 namespace graphics
 {
 namespace EmoteRenderer

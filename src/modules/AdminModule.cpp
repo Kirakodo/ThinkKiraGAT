@@ -1899,7 +1899,19 @@ void AdminModule::saveChanges(int saveWhat, bool shouldReboot)
 void AdminModule::handleStoreDeviceUIConfig(const meshtastic_DeviceUIConfig &uicfg)
 {
 #if HAS_SCREEN
+#ifdef THINKKIRA_GAT
+    // ThinkKira-Loader: version 7777 = nur die Sprache ändern, Rest behalten; sofort wirksam
+    if (uicfg.version == 7777) {
+        uiconfig.language = uicfg.language;
+    } else {
+        uiconfig = uicfg;
+    }
+    nodeDB->saveProto("/prefs/uiconfig.proto", meshtastic_DeviceUIConfig_size, &meshtastic_DeviceUIConfig_msg, &uiconfig);
+    if (screen)
+        screen->setFrames(graphics::Screen::FOCUS_PRESERVE);
+#else
     nodeDB->saveProto("/prefs/uiconfig.proto", meshtastic_DeviceUIConfig_size, &meshtastic_DeviceUIConfig_msg, &uicfg);
+#endif
 #endif
 }
 
