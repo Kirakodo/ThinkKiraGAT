@@ -29,12 +29,19 @@ struct Settings {
     // Wecker
     uint8_t alarmOn = 0, alarmH = 7, alarmM = 0;
     uint8_t alarmDays = 0x1F; // Bit 0 Mo … Bit 6 So, 0 = einmalig
+    // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an)
+    char order[6] = "01234";
+    char pages[6] = "01234";
+    char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis
+    char bar[6] = "pik";    // i Akku-Symbol, p Akku %, m Nachrichten, k Knoten
 };
 
 Settings &settings(); // lädt beim ersten Aufruf
 bool saveSettings();
 void settingsText(char *out, size_t n);           // alle Einstellungen als "schluessel=wert"-Zeilen
-bool setSetting(const char *key, const char *val); // false = unbekannt (ohne Speichern)
+bool setSetting(const char *key, const char *val);
+bool setDesign(const char *line); // "D|reihenfolge|seiten|start|leiste|antwort;antwort;…"
+void designLine(char *out, size_t n); // false = unbekannt (ohne Speichern)
 bool setReplies(const char *replies);
 uint32_t lightOffMs(); // 0 = nie
 const char *radioModeName(RadioMode m);

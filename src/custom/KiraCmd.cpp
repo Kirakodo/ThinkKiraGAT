@@ -59,7 +59,7 @@ class KiraCmdModule : public SinglePortModule
     }
     void sendAll()
     {
-        char t[400], line[240];
+        char t[640], line[240];
         settingsText(t, sizeof(t));
         for (char *s = t; *s;) {
             char *e = strchr(s, '\n');

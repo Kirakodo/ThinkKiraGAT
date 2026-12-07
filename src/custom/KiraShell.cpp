@@ -296,6 +296,36 @@ class Shell : private concurrency::OSThread
 
     // ---------- Zeichnen (Aufbau und Aussehen wie ThinkKiraSX 0.1.3) ----------
     int nodeCount() { return (int)nodes().size(); }
+    // Seitenfolge aus dem Design (Reihenfolge, Seiten an/aus; Status immer an)
+    int seq(Page *out)
+    {
+        int n = 0;
+        for (const char *o = settings().order; *o && n < P_COUNT; o++)
+            if (strchr(settings().pages, *o) && *o >= '0' && *o < '0' + P_COUNT)
+                out[n++] = (Page)(*o - '0');
+        if (!n)
+            out[n++] = P_STATUS;
+        return n;
+    }
+    bool pageOn(Page p)
+    {
+        Page s[P_COUNT];
+        int n = seq(s);
+        for (int i = 0; i < n; i++)
+            if (s[i] == p)
+                return true;
+        return false;
+    }
+    Page stepPage(int dir)
+    {
+        Page s[P_COUNT];
+        int n = seq(s), i = 0;
+        while (i < n && s[i] != page)
+            i++;
+        if (i >= n)
+            return s[0];
+        return s[(i + n + dir) % n];
+    }
     // Statuszeile: Titel links, rechts Akku-Symbol, Akku-% (oder USB), K Knoten; Linie darunter
     void statusBar(const char *title, bool dots = true)
     {
@@ -303,25 +333,34 @@ class Shell : private concurrency::OSThread
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
         disp->drawString(0, 0, title);
         int x = 128;
+        const char *bar = settings().bar;
         bool bat = powerStatus && powerStatus->getHasBattery();
         int p = bat ? powerStatus->getBatteryChargePercent() : -1;
         if (p > 100)
             p = 100;
-        disp->drawRect(x - 18, 2, 15, 8);
-        disp->fillRect(x - 3, 4, 2, 4);
-        if (p > 0)
-            disp->fillRect(x - 16, 4, (p * 11) / 100 + 1, 4);
-        x -= 20;
+        if (strchr(bar, 'i')) {
+            disp->drawRect(x - 18, 2, 15, 8);
+            disp->fillRect(x - 3, 4, 2, 4);
+            if (p > 0)
+                disp->fillRect(x - 16, 4, (p * 11) / 100 + 1, 4);
+            x -= 20;
+        }
         int titleEnd = disp->getStringWidth(title) + 4;
         disp->setTextAlignment(TEXT_ALIGN_RIGHT);
-        char b[3][12];
-        if (p < 0)
-            snprintf(b[0], sizeof(b[0]), "USB");
-        else
-            snprintf(b[0], sizeof(b[0]), "%d%%", p);
-        snprintf(b[1], sizeof(b[1]), "K%d", nodeCount());
-        snprintf(b[2], sizeof(b[2]), "%s", kiraMessages && kiraMessages->unread() ? "*" : "");
-        for (int i = 0; i < 3; i++) {
+        char b[4][12] = {{0}};
+        if (strchr(bar, 'p'))
+        {
+            if (p < 0)
+                snprintf(b[0], sizeof(b[0]), "USB");
+            else
+                snprintf(b[0], sizeof(b[0]), "%d%%", p);
+        }
+        if (strchr(bar, 'm'))
+            snprintf(b[1], sizeof(b[1]), "N%d", kiraMessages ? kiraMessages->count() : 0);
+        if (strchr(bar, 'k'))
+            snprintf(b[2], sizeof(b[2]), "K%d", nodeCount());
+        snprintf(b[3], sizeof(b[3]), "%s", kiraMessages && kiraMessages->unread() ? "*" : "");
+        for (int i = 0; i < 4; i++) {
             if (!b[i][0])
                 continue;
             int w = disp->getStringWidth(b[i]);
@@ -332,10 +371,12 @@ class Shell : private concurrency::OSThread
         }
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
         disp->drawHorizontalLine(0, 12, 128);
+        Page sq[P_COUNT];
+        int ns = seq(sq);
         if (dots) // Seitenpunkte unten
-            for (int i = 0; i < P_COUNT; i++) {
-                int px = 64 - P_COUNT * 4 + i * 8 + 4;
-                if (i == page)
+            for (int i = 0; i < ns; i++) {
+                int px = 64 - ns * 4 + i * 8 + 4;
+                if (sq[i] == page)
                     disp->fillCircle(px, 62, 1);
                 else
                     disp->setPixel(px, 62);
@@ -363,14 +404,80 @@ class Shell : private concurrency::OSThread
     {
         statusBar("ThinkKira GAT");
         disp->setTextAlignment(TEXT_ALIGN_CENTER);
-        disp->setFont(ArialMT_Plain_16);
-        strFit(64, 14, owner.long_name[0] ? owner.long_name : owner.short_name, 124);
-        disp->setFont(ArialMT_Plain_10);
-        char l[48];
-        snprintf(l, sizeof(l), "%s: %d", L("Knoten", "Nodes"), nodeCount());
-        disp->drawString(64, 32, l);
-        snprintf(l, sizeof(l), "%s: %d", L("Nachrichten", "Messages"), kiraMessages ? kiraMessages->count() : 0);
-        disp->drawString(64, 44, l);
+        int y = 14;
+        char l[64];
+        for (const char *w = settings().start; *w && y < 54; w++) {
+            disp->setFont(ArialMT_Plain_10);
+            l[0] = 0;
+            switch (*w) {
+            case 'n':
+                disp->setFont(ArialMT_Plain_16);
+                strFit(64, y, owner.long_name[0] ? owner.long_name : owner.short_name, 124);
+                y += 18;
+                continue;
+            case 'c': {
+                uint32_t t = getValidTime(RTCQualityDevice);
+                if (t) {
+                    time_t tt = t;
+                    struct tm tm;
+                    localtime_r(&tt, &tm);
+                    snprintf(l, sizeof(l), "%02d:%02d  %02d.%02d.", tm.tm_hour, tm.tm_min, tm.tm_mday, tm.tm_mon + 1);
+                } else
+                    snprintf(l, sizeof(l), "%s", L("Uhrzeit unbekannt", "Time unknown"));
+                disp->setFont(ArialMT_Plain_16);
+                disp->drawString(64, y, l);
+                y += 18;
+                continue;
+            }
+            case 'k':
+                snprintf(l, sizeof(l), "%s: %d", L("Knoten", "Nodes"), nodeCount());
+                break;
+            case 'm':
+                snprintf(l, sizeof(l), "%s: %d", L("Nachrichten", "Messages"), kiraMessages ? kiraMessages->count() : 0);
+                break;
+            case 'l':
+                if (kiraMessages && kiraMessages->count()) {
+                    const KiraMessage &m = kiraMessages->get(0);
+                    std::string t = (m.outgoing ? std::string(L("Ich", "Me")) : nodeName(m.from)) + ": " + m.text;
+                    strFit(64, y, t, 124);
+                    y += 12;
+                    continue;
+                }
+                snprintf(l, sizeof(l), "%s", L("keine Nachricht", "no message"));
+                break;
+            case 's': {
+                auto v = nodes();
+                if (!v.empty() && v[0]->has_hops_away && v[0]->hops_away == 0)
+                    snprintf(l, sizeof(l), "%s SNR %.1f", v[0]->short_name, v[0]->snr);
+                else if (!v.empty())
+                    snprintf(l, sizeof(l), "%s", v[0]->short_name);
+                else
+                    snprintf(l, sizeof(l), "%s", L("noch kein Signal", "no signal yet"));
+                break;
+            }
+            case 'b': {
+                int mv = powerStatus ? powerStatus->getBatteryVoltageMv() : 0;
+                if (powerStatus && powerStatus->getHasBattery())
+                    snprintf(l, sizeof(l), "%s: %d.%02d V  %d%%", L("Akku", "Battery"), mv / 1000, (mv % 1000) / 10,
+                             powerStatus->getBatteryChargePercent());
+                else
+                    snprintf(l, sizeof(l), "%s", L("Akku: keiner (USB)", "Battery: none (USB)"));
+                break;
+            }
+            case 'u': {
+                uint32_t up = millis() / 60000;
+                snprintf(l, sizeof(l), "%s: %luh%02lum", L("Laufzeit", "Uptime"), (unsigned long)(up / 60), (unsigned long)(up % 60));
+                break;
+            }
+            case 'h':
+                snprintf(l, sizeof(l), "%s", L("Mitte = Ping", "Center = ping"));
+                break;
+            }
+            if (l[0]) {
+                disp->drawString(64, y, l);
+                y += 12;
+            }
+        }
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
     }
     void drawMsgs()
@@ -1281,12 +1388,18 @@ class Shell : private concurrency::OSThread
         // Navigation wie ThinkKiraSX: rechts/Taste = nächste Seite, Mitte = Aktion der Seite (bei ThinkKiraSX „lang drücken“)
         // Zusätzlich: links = vorige Seite, hoch/runter = Eintrag, DEL = zurück, Zifferntasten 1–4 = Seite, 1 lang = Start
         if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '5') {
-            page = (Page)(c - '1');
+            Page sq[P_COUNT];
+            int ns = seq(sq);
+            if (c - '1' >= ns)
+                return 0;
+            page = sq[c - '1'];
             view = V_PAGE;
             return 0;
         }
         if (ev == INPUT_BROKER_ANYKEY && c == 'a') {
-            page = P_START;
+            Page sq[P_COUNT];
+            seq(sq);
+            page = sq[0];
             view = V_PAGE;
             return 0;
         }
@@ -1329,11 +1442,13 @@ class Shell : private concurrency::OSThread
         // Seiten
         int count = page == P_MSGS ? (kiraMessages ? kiraMessages->count() : 0) : page == P_NODES ? nodeCount() : 0;
         if (next) {
-            page = (Page)((page + 1) % P_COUNT);
+            page = stepPage(1);
         } else if (prev) {
-            page = (Page)((page + P_COUNT - 1) % P_COUNT);
+            page = stepPage(-1);
         } else if (back) {
-            page = P_START;
+            Page sq[P_COUNT];
+            seq(sq);
+            page = sq[0];
         } else if (up && sel[page] > 0) {
             sel[page]--;
         } else if (down && sel[page] + 1 < count) {
@@ -1386,7 +1501,7 @@ class Shell : private concurrency::OSThread
             ledFlashUntil = now + 150;
             if (settings().beep)
                 playBeep();
-            if (view == V_PAGE) { // wie ThinkKiraSX: Nachrichtenseite mit der neuesten zeigen
+            if (view == V_PAGE && pageOn(P_MSGS)) { // wie ThinkKiraSX: Nachrichtenseite mit der neuesten zeigen
                 page = P_MSGS;
                 sel[P_MSGS] = 0;
                 kiraMessages->markRead();

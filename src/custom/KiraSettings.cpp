@@ -15,6 +15,23 @@ static Settings current;
 static bool loaded = false;
 static const char *PATH = "/kira/settings.txt";
 
+// erlaubte Zeichen, jedes nur einmal; order muss alle Seiten enthalten; Status (4) ist immer an
+static void keepChars(char *dst, size_t n, const char *val, const char *allowed, bool full)
+{
+    char b[12] = {0};
+    size_t k = 0;
+    for (const char *c = val; *c && k < n - 1 && k < sizeof(b) - 1; c++)
+        if (strchr(allowed, *c) && !strchr(b, *c))
+            b[k++] = *c;
+    if (full && k != strlen(allowed))
+        return;
+    if (dst == current.pages && !strchr(b, '4') && k < n - 1)
+        b[k++] = '4';
+    strcpy(dst, b);
+}
+
+bool setDesign(const char *line);
+
 static bool parseLine(char *s)
 {
     char *eq = strchr(s, '=');
@@ -40,6 +57,16 @@ static bool parseLine(char *s)
         current.leds = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "profile"))
         current.profile = (uint8_t)atoi(val);
+    else if (!strcmp(key, "order"))
+        keepChars(current.order, sizeof(current.order), val, "01234", true);
+    else if (!strcmp(key, "pages"))
+        keepChars(current.pages, sizeof(current.pages), val, "01234", false);
+    else if (!strcmp(key, "start"))
+        keepChars(current.start, sizeof(current.start), val, "nckmlsbuh", false);
+    else if (!strcmp(key, "bar"))
+        keepChars(current.bar, sizeof(current.bar), val, "ipmk", false);
+    else if (!strcmp(key, "design"))
+        return setDesign(val);
     else if (!strcmp(key, "alarm")) { // an,HHMM,tage
         int on = 0, hm = 700, d = 0x1F;
         if (sscanf(val, "%d,%d,%d", &on, &hm, &d) == 3 && hm / 100 < 24 && hm % 100 < 60) {
@@ -93,9 +120,10 @@ void settingsText(char *out, size_t n)
 {
     Settings &s = settings();
     snprintf(out, n,
-             "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n",
+             "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n"
+             "order=%s\npages=%s\nstart=%s\nbar=%s\n",
              s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
-             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays);
+             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar);
 }
 
 bool setSetting(const char *key, const char *val)
@@ -105,6 +133,39 @@ bool setSetting(const char *key, const char *val)
     if (snprintf(b, sizeof(b), "%s=%s", key, val) >= (int)sizeof(b))
         return false;
     return parseLine(b);
+}
+
+bool setDesign(const char *line)
+{
+    char b[240];
+    strncpy(b, line, sizeof(b) - 1);
+    b[sizeof(b) - 1] = 0;
+    char *f[6] = {0};
+    int n = 0;
+    for (char *p = b; n < 6;) {
+        f[n++] = p;
+        if (n == 6)
+            break;
+        char *e = strchr(p, '|');
+        if (!e)
+            break;
+        *e = 0;
+        p = e + 1;
+    }
+    if (n < 6 || strcmp(f[0], "D"))
+        return false;
+    keepChars(current.order, sizeof(current.order), f[1], "01234", true);
+    keepChars(current.pages, sizeof(current.pages), f[2], "01234", false);
+    keepChars(current.start, sizeof(current.start), f[3], "nckmlsbuh", false);
+    keepChars(current.bar, sizeof(current.bar), f[4], "ipmk", false);
+    setReplies(f[5]);
+    return true;
+}
+
+void designLine(char *out, size_t n)
+{
+    Settings &s = settings();
+    snprintf(out, n, "D|%s|%s|%s|%s|%s", s.order, s.pages, s.start, s.bar, s.replies);
 }
 
 bool saveSettings()
@@ -117,7 +178,7 @@ bool saveSettings()
     File f = FSCom.open(PATH, FILE_O_WRITE);
     if (!f)
         return false;
-    char t[400];
+    char t[640];
     settingsText(t, sizeof(t));
     f.print(t);
     f.flush();
