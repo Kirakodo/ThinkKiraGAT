@@ -82,7 +82,10 @@ static bool parseLine(char *s)
         current.leds = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "profile"))
         current.profile = (uint8_t)atoi(val);
-    else if (!strcmp(key, "mapfollow"))
+    else if (!strcmp(key, "arrive")) {
+        int a = atoi(val);
+        current.arrive = (uint16_t)(a < 5 ? 5 : a > 500 ? 500 : a);
+    } else if (!strcmp(key, "mapfollow"))
         current.mapFollow = (uint8_t)(atoi(val) % 3);
     else if (!strcmp(key, "order"))
         keepChars(current.order, sizeof(current.order), val, "012345", true);
@@ -149,9 +152,9 @@ void settingsText(char *out, size_t n)
     Settings &s = settings();
     snprintf(out, n,
              "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n"
-             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\n",
+             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\narrive=%u\n",
              s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
-             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow);
+             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow, s.arrive);
 }
 
 bool setSetting(const char *key, const char *val)

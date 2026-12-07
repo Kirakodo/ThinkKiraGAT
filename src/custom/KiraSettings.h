@@ -32,6 +32,7 @@ struct Settings {
     // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an), 5 Karte
     char order[8] = "012354";
     char pages[8] = "012345";
+    uint16_t arrive = 20;  // Ankunft am Ziel/Routenpunkt in m (5–500)
     uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie (wie ThinkKiraM5)
     char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis
     char bar[6] = "pik";    // i Akku-Symbol, p Akku %, m Nachrichten, k Knoten

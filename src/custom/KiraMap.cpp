@@ -16,6 +16,9 @@ namespace
 constexpr uint32_t META = 0;      // Sektor mit Kennung + Größe
 constexpr uint32_t DATA = 4096;   // Kartendatei ab hier
 constexpr uint32_t MAGIC = 0x50414d4b; // "KMAP"
+constexpr uint32_t TRACK_AREA = 128 * 1024; // am Ende des Chips
+constexpr uint32_t SLOT = 24 * 1024, SLOTS = 5, REC = 16, THDR = 16;
+constexpr uint32_t TMAGIC = 0x4b52544b; // "KTRK"
 int depth = 0;                    // verschachtelte open()
 uint32_t chip = 0, chipBytes = 0; // JEDEC-ID, Größe
 bool probed = false;
@@ -189,7 +192,7 @@ KiraMapFile &mapFile()
 uint32_t KiraMapFile::storageBytes()
 {
     probe();
-    return chipBytes;
+    return chipBytes > TRACK_AREA * 2 ? chipBytes - TRACK_AREA : chipBytes;
 }
 void KiraMapFile::hold()
 {
@@ -260,8 +263,9 @@ bool KiraMapFile::beginUpload(uint32_t bytes, std::string &error)
         error = "Kein Kartenspeicher im Gerät gefunden";
         return false;
     }
-    if (bytes < 40 || bytes > chipBytes - DATA) {
-        error = "Karte zu groß (" + std::to_string(bytes / 1024) + " KB, Platz " + std::to_string((chipBytes - DATA) / 1024) + " KB)";
+    uint32_t room = storageBytes() - DATA;
+    if (bytes < 40 || bytes > room) {
+        error = "Karte zu groß (" + std::to_string(bytes / 1024) + " KB, Platz " + std::to_string(room / 1024) + " KB)";
         return false;
     }
     Session s;
@@ -351,6 +355,176 @@ bool KiraMapFile::remove()
     checked = false;
     rev++;
     return true;
+}
+
+// ---------- Tracks ----------
+namespace
+{
+std::vector<TrackInfo> trks;
+bool trksLoaded = false;
+uint32_t slotAddr(uint8_t slot)
+{
+    return chipBytes - TRACK_AREA + slot * SLOT;
+}
+TrackInfo *findTrack(uint16_t id)
+{
+    for (auto &t : trks)
+        if (t.id == id)
+            return &t;
+    return nullptr;
+}
+bool recEmpty(uint8_t slot, uint32_t i)
+{
+    uint32_t r[4];
+    return !readAt(slotAddr(slot) + THDR + i * REC, (uint8_t *)r, REC) || r[3] == 0xFFFFFFFF;
+}
+void loadTracks()
+{
+    if (trksLoaded)
+        return;
+    trksLoaded = true;
+    trks.clear();
+    if (!trackStorageOk())
+        return;
+    Session s;
+    if (!s.ok)
+        return;
+    for (uint8_t slot = 0; slot < SLOTS; slot++) {
+        uint32_t h[4];
+        if (!readAt(slotAddr(slot), (uint8_t *)h, THDR) || h[0] != TMAGIC)
+            continue;
+        TrackInfo t;
+        t.id = (uint16_t)h[1];
+        t.start = h[2];
+        t.slot = slot;
+        // Anzahl: erster leerer Eintrag (binäre Suche, Einträge werden nur hinten angehängt)
+        uint32_t lo = 0, hi = TRACK_MAX_POINTS;
+        while (lo < hi) {
+            uint32_t mid = (lo + hi) / 2;
+            if (recEmpty(slot, mid))
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+        t.points = lo;
+        trks.push_back(t);
+    }
+    std::sort(trks.begin(), trks.end(), [](const TrackInfo &a, const TrackInfo &b) { return a.id < b.id; });
+}
+} // namespace
+
+bool trackStorageOk()
+{
+    KiraMapFile &m = mapFile();
+    if (m.storageBytes() == 0 || chipBytes <= TRACK_AREA * 2)
+        return false;
+    // alte, größere Karte reicht in den Track-Bereich: dann keine Tracks
+    return !m.available() || DATA + m.fileSize() <= chipBytes - TRACK_AREA;
+}
+
+const std::vector<TrackInfo> &trackList()
+{
+    loadTracks();
+    return trks;
+}
+
+int trackNew(uint32_t start)
+{
+    loadTracks();
+    if (!trackStorageOk())
+        return -1;
+    bool used[SLOTS] = {false};
+    for (auto &t : trks)
+        used[t.slot] = true;
+    int slot = -1;
+    for (uint8_t i = 0; i < SLOTS && slot < 0; i++)
+        if (!used[i])
+            slot = i;
+    if (slot < 0) { // alle belegt: ältesten Track überschreiben
+        slot = trks.front().slot;
+        trks.erase(trks.begin());
+    }
+    uint16_t id = 1;
+    for (auto &t : trks)
+        if (t.id >= id)
+            id = t.id + 1;
+    Session s;
+    if (!s.ok)
+        return -1;
+    for (uint32_t a = 0; a < SLOT; a += 4096)
+        if (!erase4k(slotAddr(slot) + a))
+            return -1;
+    alignas(4) static uint32_t h[4];
+    h[0] = TMAGIC;
+    h[1] = id;
+    h[2] = start;
+    h[3] = 0;
+    if (!program(slotAddr(slot), (const uint8_t *)h, THDR))
+        return -1;
+    TrackInfo t;
+    t.id = id;
+    t.start = start;
+    t.slot = (uint8_t)slot;
+    trks.push_back(t);
+    return id;
+}
+
+bool trackAppend(uint16_t id, int32_t lat, int32_t lon, uint32_t tm)
+{
+    loadTracks();
+    TrackInfo *t = findTrack(id);
+    if (!t || t->points >= TRACK_MAX_POINTS)
+        return false;
+    Session s;
+    if (!s.ok)
+        return false;
+    alignas(4) static uint32_t r[4];
+    r[0] = (uint32_t)lat;
+    r[1] = (uint32_t)lon;
+    r[2] = tm;
+    r[3] = 0; // belegt
+    if (!program(slotAddr(t->slot) + THDR + t->points * REC, (const uint8_t *)r, REC))
+        return false;
+    t->points++;
+    return true;
+}
+
+bool trackRead(uint16_t id, uint32_t idx, int32_t &lat, int32_t &lon, uint32_t &tm)
+{
+    loadTracks();
+    TrackInfo *t = findTrack(id);
+    if (!t || idx >= t->points)
+        return false;
+    Session s;
+    uint32_t r[4];
+    if (!s.ok || !readAt(slotAddr(t->slot) + THDR + idx * REC, (uint8_t *)r, REC))
+        return false;
+    lat = (int32_t)r[0];
+    lon = (int32_t)r[1];
+    tm = r[2];
+    return true;
+}
+
+bool trackDelete(uint16_t id)
+{
+    loadTracks();
+    TrackInfo *t = findTrack(id);
+    if (!t)
+        return false;
+    {
+        Session s;
+        if (s.ok)
+            erase4k(slotAddr(t->slot)); // Kopf weg = Platz frei
+    }
+    trks.erase(trks.begin() + (t - trks.data()));
+    return true;
+}
+
+void trackClearAll()
+{
+    loadTracks();
+    while (!trks.empty())
+        trackDelete(trks.front().id);
 }
 
 } // namespace ThinkKira

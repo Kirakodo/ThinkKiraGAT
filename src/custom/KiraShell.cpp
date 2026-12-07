@@ -134,7 +134,7 @@ class Shell : private concurrency::OSThread
     enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_MAP, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
     enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
-                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_MAP_INFO };
+                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_MAP_INFO, M_ROUTE_GO };
 
     KiraOled *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -936,6 +936,10 @@ class Shell : private concurrency::OSThread
             } else
                 snprintf(b, sizeof(b), "%s", L("Norden oben", "North up"));
             strFit(46, 44, b, 82);
+            if (trackOn()) {
+                snprintf(b, sizeof(b), "Track %lu", (unsigned long)runningTrackPoints());
+                disp->drawString(46, 54, b);
+            }
             return;
         }
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
@@ -957,7 +961,10 @@ class Shell : private concurrency::OSThread
             lr(35, b, r);
         } else
             disp->drawString(0, 24, L("Noch keine Position.", "No position yet."));
-        snprintf(b, sizeof(b), "%s: %u", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size());
+        if (trackOn())
+            snprintf(b, sizeof(b), "Track: %lu P", (unsigned long)runningTrackPoints());
+        else
+            snprintf(b, sizeof(b), "%s: %u", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size());
         lr(46, b, L("Mitte = Menü", "Center = menu"));
     }
     void drawNode()
@@ -1198,14 +1205,37 @@ class Shell : private concurrency::OSThread
         openSettings();
     }
     std::string backItem() { return L("« Zurück", "« Back"); }
+    // Navi-Menü: Einträge je nach Lage, navActs sagt, was hinter jedem Eintrag steckt
+    enum NavAct : uint8_t { NA_WP_GO, NA_NODE_GO, NA_ROUTE, NA_WP_HERE, NA_WP_DEL, NA_TRACK, NA_CLEAR, NA_BACK };
+    std::vector<uint8_t> navActs;
     void openNavMenu()
     {
-        std::vector<std::string> it = {L("Wegpunkt als Ziel", "Go to waypoint"), L("Knoten als Ziel", "Go to node"),
-                                       L("Wegpunkt hier speichern", "Save waypoint here"), L("Wegpunkt löschen", "Delete waypoint")};
+        std::vector<std::string> it;
+        navActs.clear();
+        auto add = [&](NavAct a, const char *t) {
+            it.push_back(t);
+            navActs.push_back(a);
+        };
+        add(NA_WP_GO, L("Wegpunkt als Ziel", "Go to waypoint"));
+        add(NA_NODE_GO, L("Knoten als Ziel", "Go to node"));
+        if (!navRoutes().empty())
+            add(NA_ROUTE, L("Route abfahren", "Follow route"));
+        add(NA_WP_HERE, L("Wegpunkt hier speichern", "Save waypoint here"));
+        add(NA_WP_DEL, L("Wegpunkt löschen", "Delete waypoint"));
+        add(NA_TRACK, trackOn() ? L("Track beenden", "Stop track") : L("Track aufzeichnen", "Record track"));
         if (navTarget().kind != TARGET_NONE)
-            it.push_back(L("Ziel aufheben", "Clear target"));
+            add(NA_CLEAR, navRouteNo() >= 0 ? L("Route beenden", "Stop route") : L("Ziel aufheben", "Clear target"));
         it.push_back(backItem());
+        navActs.push_back(NA_BACK);
         openMenu(M_NAV, "Navi", it, V_PAGE);
+    }
+    void openRoutes()
+    {
+        std::vector<std::string> it;
+        for (const Route &r : navRoutes())
+            it.push_back(std::string(r.name) + "  " + std::to_string(r.pts.size()) + " P");
+        it.push_back(backItem());
+        openMenu(M_ROUTE_GO, L("Route wählen", "Choose route"), it, V_PAGE);
     }
     // Wegpunkte, nächster zuerst
     void openWaypoints(MenuId id)
@@ -1309,25 +1339,46 @@ class Shell : private concurrency::OSThread
             menuSel = 8;
             return;
         case M_NAV: {
-            if (i == 0)
+            uint8_t a = i < (int)navActs.size() ? navActs[i] : NA_BACK;
+            if (a == NA_WP_GO)
                 openWaypoints(M_WP_GO);
-            else if (i == 1)
+            else if (a == NA_NODE_GO)
                 openNodeTargets();
-            else if (i == 2) {
+            else if (a == NA_ROUTE)
+                openRoutes();
+            else if (a == NA_WP_HERE) {
                 std::string name;
                 view = V_PAGE;
                 showToast(navAddHere(name) ? (std::string(L("Gespeichert: ", "Saved: ")) + name).c_str()
                                            : L("Keine GPS-Position", "No GPS position"));
-            } else if (i == 3)
+            } else if (a == NA_WP_DEL)
                 openWaypoints(M_WP_DEL);
-            else if (i == 4 && navTarget().kind != TARGET_NONE) {
+            else if (a == NA_TRACK) {
+                bool on = !trackOn();
+                view = V_PAGE;
+                if (!setTracking(on))
+                    showToast(L("Kein Speicher für Tracks", "No storage for tracks"));
+                else
+                    showToast(on ? L("Track läuft", "Track started") : L("Track beendet", "Track stopped"));
+            } else if (a == NA_CLEAR) {
+                bool route = navRouteNo() >= 0;
                 navClear();
                 view = V_PAGE;
-                showToast(L("Ziel aufgehoben", "Target cleared"));
+                showToast(route ? L("Route beendet", "Route stopped") : L("Ziel aufgehoben", "Target cleared"));
             } else
                 view = V_PAGE;
             return;
         }
+        case M_ROUTE_GO:
+            if (i >= (int)navRoutes().size()) {
+                openNavMenu();
+                return;
+            }
+            if (navStartRoute((size_t)i))
+                goNav(navTarget().name);
+            else
+                showToast(L("Route ist leer", "Route is empty"));
+            return;
         case M_WP_GO:
         case M_WP_DEL:
         case M_NODE_GO:
@@ -1884,6 +1935,13 @@ class Shell : private concurrency::OSThread
             lastInput = now;
             setOn(true);
             showToast(L("Ziel erreicht", "Arrived"), 3000);
+            if (settings().beep)
+                playBeep();
+        }
+        if (navLegChanged()) { // Route: nächster Punkt
+            lastInput = now;
+            setOn(true);
+            showToast((std::string(L("Weiter: ", "Next: ")) + navTarget().name).c_str(), 3000);
             if (settings().beep)
                 playBeep();
         }

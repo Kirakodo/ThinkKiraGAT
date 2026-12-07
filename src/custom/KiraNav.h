@@ -4,6 +4,7 @@
 #pragma once
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 namespace ThinkKira
 {
@@ -41,6 +42,34 @@ bool navRemoveWaypoint(uint32_t id);
 void navFastFor(uint32_t ms); // GPS schnell, z. B. solange die Navi-Seite offen ist
 void navBegin();
 uint32_t gpsIntervalMs(uint32_t configuredMs); // Hook in GPS.cpp
+// Routen (aus der Karte, mit Namen, wie ThinkKiraM5): Punkte nacheinander in Luftlinie ansteuern, am Punkt automatisch weiter.
+// Gespeichert in /kira/routes.txt („#Name“, dann „name|lat_i|lon_i“ je Punkt).
+constexpr size_t ROUTE_MAX = 40;
+constexpr size_t ROUTES_MAX = 12;
+struct RoutePoint {
+    char name[20] = {0};
+    int32_t lat = 0, lon = 0;
+};
+struct Route {
+    char name[20] = {0};
+    std::vector<RoutePoint> pts;
+};
+const std::vector<Route> &navRoutes();
+void routeBegin(const char *name);
+bool routeAdd(const char *name, int32_t lat, int32_t lon);
+int routeCommit();                    // Punkte oder -1
+bool routeDelete(const char *name);   // "" = alle
+bool navStartRoute(size_t no, size_t from = 0);
+int navRouteNo();                     // -1 = keine Route aktiv
+int navRouteIdx();
+bool navLegChanged();                 // einmal true, wenn der nächste Routenpunkt dran ist
+
+// Track-Aufzeichnung (im Kartenspeicher, siehe KiraMap.h)
+bool trackOn();
+bool setTracking(bool on);            // false = kein Speicher
+int runningTrack();                   // id oder -1
+uint32_t runningTrackPoints();
+
 std::string formatDistance(float m);           // „850 m“, „1,2 km“
 float distanceTo(int32_t lat, int32_t lon);    // m, -1 = keine eigene Position
 
