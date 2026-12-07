@@ -58,7 +58,7 @@ Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth. Ber
 
 ## Designer
 
-Seiten, Startseite und Schnellantworten fürs 128×64-Display entwerfen, ohne Gerät. Übertragen aufs Gerät kommt später.
+Kira-Oberfläche wie bei ThinkKiraSX gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statuszeile, Schnellantworten. Mit Vorschau, ohne Gerät nutzbar. Per USB oder Bluetooth aufs Gerät übertragen.
 
 ## Lizenz
 

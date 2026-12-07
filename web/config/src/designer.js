@@ -1,668 +1,640 @@
-// ThinkKira GAT Designer – Bildschirme der aktuellen Firmware (0.1.x, Meshtastic-OLED-Oberfläche) auf dem
-// 128×64-OLED des GAT562 30S T9 ansehen und einstellen. Braucht kein Gerät.
-// Alle Einstellungen gibt es so auch in der Firmware (Meshtastic-Display-Einstellungen, Seiten ein/aus, Schnellantworten).
-// Ergebnis: Design-Datei (JSON) und fertige Meshtastic-CLI-Befehle zum Übertragen per USB.
-// Einbettung: <div id="tk-gat-designer"></div> + dieses Modul.
+// ThinkKira GAT Designer: Kira-Oberfläche des OLED (128×64) gestalten, Aufbau und Aussehen wie ThinkKiraSX.
+// Geht ohne Gerät (Entwurf bleibt im Browser, Export/Import als Datei). Mit Gerät per USB oder Bluetooth:
+// Design laden und übertragen (Befehlskanal Port 287: „kget“, „kset|design=D|…“, ab Firmware 0.6.0).
+// Einbau: <div id="tk-gat-designer"></div>
 // SPDX-License-Identifier: GPL-3.0-only
-import { el, icon, download } from "./ui.js";
+import "./shim.js";
+import { MeshDevice } from "@meshtastic/core";
+import { TransportSerial } from "./serial.js";
+import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 
 const KEY = "thinkkira-gat-design";
-const W = 128,
-  H = 64,
-  ZOOM = 4;
-
-// Seiten in der Reihenfolge, in der die Firmware sie zeigt (fest). hide = am Gerät ausblendbar.
-const PAGES = [
-  { id: "home", name: "Start (Home)", hide: true },
-  { id: "messages", name: "Nachrichten", hide: false },
-  { id: "nodes", name: "Knotenliste (wechselt: zuletzt gehört / Hops+Signal / Entfernung)", hide: true },
-  { id: "location", name: "Richtung & Entfernung (oder Radar)", hide: true },
-  { id: "gps", name: "Position (GPS)", hide: true },
-  { id: "lora", name: "Funk (LoRa)", hide: true },
-  { id: "system", name: "System", hide: true },
-  { id: "clock", name: "Uhr", hide: true },
-  { id: "favorites", name: "Favoriten (eine Seite je Favorit)", hide: true },
-  { id: "waypoint", name: "Wegpunkt (nur wenn einer empfangen wurde)", hide: false },
-];
-// Bildschirme außerhalb der Seitenfolge
-const EXTRA = [
-  { id: "boot", name: "Startbild" },
-  { id: "compose", name: "Nachricht schreiben (T9)" },
-  { id: "canned", name: "Schnellantworten" },
-  { id: "menu", name: "Menü" },
-  { id: "banner", name: "Neue Nachricht (Hinweis)" },
-  { id: "pin", name: "Bluetooth-Kopplung (PIN)" },
-];
-const COLORS = { weiss: ["Weiß", "#f2f6ff"], blau: ["Blau", "#5ec8ff"], gelbblau: ["Gelb/Blau (oben gelb)", "#5ec8ff"] };
-
-const DEFAULT = {
-  format: "thinkkira-gat-design",
-  version: 2,
-  longName: "Kira GAT",
-  shortName: "KIRA",
-  color: "weiss",
-  hidden: [], // ausgeblendete Seiten
-  screenOn: 60,
-  carousel: 0,
-  use12h: false,
-  headingBold: false,
-  inverted: false,
-  flip: false,
-  imperial: false,
-  northTop: true,
-  longNames: false,
-  bubbles: false,
-  radar: false,
-  analogClock: false,
-  replies: ["Ok", "Bin unterwegs", "Komme gleich", "Alles gut", "Ruf mich an", "Wo bist du?", "Warte hier", "Brauche Hilfe", "Danke"],
+const PAGES = ["Start", "Nachrichten", "Knoten", "Navi", "Status"];
+const STATUS = 4;
+const WIDGETS = {
+  n: "Gerätename (groß)",
+  c: "Uhrzeit und Datum (groß)",
+  k: "Anzahl Knoten",
+  m: "Anzahl Nachrichten",
+  l: "Letzte Nachricht",
+  s: "Letztes Signal",
+  b: "Akku (Volt und %)",
+  u: "Laufzeit",
+  h: "Hinweis „Mitte = Ping“",
 };
-const BOOLS = ["use12h", "headingBold", "inverted", "flip", "imperial", "northTop", "longNames", "bubbles", "radar", "analogClock"];
+const BAR = { i: "Akku-Symbol", p: "Akku in %", m: "Nachrichten (N)", k: "Knoten (K)" }; // passt nicht alles neben den Titel, fällt K/N weg
+const MAX_REPLIES = 10;
+const MAX_REPLY_LEN = 24;
+const MAX_REPLIES_TOTAL = 169; // Speicher im Gerät
+const KIRA_PORT = 287;
+const DEFAULT = {
+  order: "01234",
+  pages: "01234",
+  start: "nkm",
+  bar: "pik",
+  replies: ["OK", "Ja", "Nein", "Bin unterwegs", "Komme gleich", "Alles gut", "Wo bist du?", "Brauche Hilfe"],
+};
 
-const copy = (x) => JSON.parse(JSON.stringify(x));
-let d,
-  root,
-  sel = "home";
-const ui = {};
+const style = document.createElement("style");
+style.textContent = `.tk-designer .tk-screen{width:100%;max-width:384px;aspect-ratio:2/1;image-rendering:pixelated;background:#000;border-radius:.4rem;border:6px solid #222}
+.tk-designer .tk-row{gap:.35rem}.tk-designer .tk-row .form-check{min-width:11rem}.tk-designer .tk-reply{max-width:22rem}.tk-designer .tk-sticky{position:sticky;top:1rem}`;
+document.head.append(style);
 
-function check(s) {
-  if (!s || s.format !== "thinkkira-gat-design") return null;
-  const out = copy(DEFAULT);
-  for (const k of BOOLS) if (k in s) out[k] = !!s[k];
-  for (const k of ["screenOn", "carousel"]) if (k in s) out[k] = Math.max(0, Math.min(3600, +s[k] || 0));
-  if (typeof s.longName === "string") out.longName = s.longName.slice(0, 39);
-  else if (typeof s.name === "string") out.longName = s.name.slice(0, 39); // Design-Datei Version 1
-  if (typeof s.shortName === "string") out.shortName = s.shortName.slice(0, 4);
-  if (COLORS[s.color]) out.color = s.color;
-  if (Array.isArray(s.hidden)) out.hidden = s.hidden.filter((id) => PAGES.some((p) => p.id === id && p.hide));
-  else if (Array.isArray(s.pages)) out.hidden = []; // Version 1 hatte eigene Seiten: alle wieder an
-  if (Array.isArray(s.replies)) out.replies = s.replies.map((r) => String(r ?? "").replace(/\|/g, "/").slice(0, 40)).filter(Boolean).slice(0, 20);
-  return out;
+// ---------- kleine Helfer ----------
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "value") e.value = v;
+    else if (k === "checked") e.checked = !!v;
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c);
+  return e;
 }
-function load() {
+const icon = (n) => el("i", { class: "fas " + n + " me-1" });
+const btn = (text, ic, kind, onclick, extra = {}) =>
+  el("button", { type: "button", class: "btn btn-sm btn-" + kind, onclick, ...extra }, ic ? icon(ic) : null, text);
+const copy = (o) => JSON.parse(JSON.stringify(o));
+
+// ---------- Design: prüfen, Zeile fürs Gerät ----------
+const clean = (t) => String(t ?? "").replace(/[|;\r\n]/g, "").trim().slice(0, MAX_REPLY_LEN);
+const uniq = (s, allowed) => [...new Set(String(s ?? ""))].filter((c) => allowed.includes(c)).join("");
+
+function normalize(x) {
+  const d = copy(DEFAULT);
+  if (!x || typeof x !== "object") return d;
+  const order = uniq(x.order, "01234");
+  if (order.length === 5) d.order = order;
+  d.pages = uniq(x.pages ?? d.pages, "01234");
+  if (!d.pages.includes("4")) d.pages += "4";
+  if (typeof x.start === "string") d.start = uniq(x.start, Object.keys(WIDGETS).join(""));
+  if (typeof x.bar === "string") d.bar = uniq(x.bar, Object.keys(BAR).join(""));
+  if (Array.isArray(x.replies)) d.replies = x.replies.map(clean).filter(Boolean).slice(0, MAX_REPLIES);
+  return d;
+}
+const toLine = (d) => `D|${d.order}|${d.pages}|${d.start}|${d.bar}|${d.replies.map(clean).filter(Boolean).join(";")}`;
+function fromLine(line) {
+  const f = line.split("|");
+  if (f[0] !== "D" || f.length < 6) return null;
+  return normalize({ order: f[1], pages: f[2], start: f[3], bar: f[4], replies: f.slice(5).join("|").split(";") });
+}
+
+// ---------- Zustand ----------
+let d = (() => {
   try {
-    return check(JSON.parse(localStorage.getItem(KEY))) || copy(DEFAULT);
+    return normalize(JSON.parse(localStorage.getItem(KEY)));
   } catch {
     return copy(DEFAULT);
   }
-}
-const save = () => localStorage.setItem(KEY, JSON.stringify(d));
-const shown = (id) => !d.hidden.includes(id);
-const rotation = () => PAGES.filter((p) => shown(p.id) && p.id !== "waypoint");
-
-// ---------- Zeichnen (wie Meshtastic: Kopfzeile + Zeilen in ArialMT 10) ----------
-function painter(ctx) {
-  const fg = "#fff",
-    bg = "#000";
-  const font = (px, bold) => (ctx.font = `${bold ? "bold " : ""}${px}px Arial, Helvetica, sans-serif`);
-  const P = {
-    fg,
-    bg,
-    text(t, x, y, { px = 10, bold = false, align = "left", color = fg } = {}) {
-      font(px, bold);
-      ctx.fillStyle = color;
-      ctx.textAlign = align;
-      ctx.textBaseline = "top";
-      ctx.fillText(t, x, y);
-      if (bold && px <= 10) ctx.fillText(t, x + 1, y); // Pseudo-Fett wie die Firmware
-    },
-    width(t, px = 10) {
-      font(px);
-      return ctx.measureText(t).width;
-    },
-    rect(x, y, w, h, color = fg) {
-      ctx.fillStyle = color;
-      ctx.fillRect(x, y, w, h);
-    },
-    frame(x, y, w, h, color = fg) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-    },
-    line(x1, y1, x2, y2, color = fg) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x1 + 0.5, y1 + 0.5);
-      ctx.lineTo(x2 + 0.5, y2 + 0.5);
-      ctx.stroke();
-    },
-    circle(x, y, r, fill = false, color = fg) {
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      if (fill) {
-        ctx.fillStyle = color;
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = color;
-        ctx.stroke();
-      }
-    },
-    poly(pts, color = fg) {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.closePath();
-      ctx.fill();
-    },
-  };
-  return P;
-}
-const LINE = [13, 24, 35, 46, 55]; // Zeilen unter der Kopfzeile (Schrift 10 px)
-
-function header(P, title, { mail = false } = {}) {
-  const inv = !d.inverted; // Firmware: hell hinterlegt, außer Anzeige-Modus „invertiert“
-  const tc = inv ? P.bg : P.fg;
-  if (inv) P.rect(0, 0, W, 12);
-  else P.line(0, 12, W - 1, 12);
-  // Akku links
-  P.frame(2, 2, 13, 8, tc);
-  P.rect(15, 4, 2, 4, tc);
-  P.rect(4, 4, 7, 4, tc);
-  if (title) P.text(title, 64, 0, { align: "center", bold: d.headingBold, color: tc });
-  const t = d.use12h ? "12:45p" : "12:45";
-  P.text(t, mail ? 112 : 126, 0, { align: "right", color: tc });
-  if (mail) {
-    P.frame(114, 2, 12, 8, tc);
-    P.line(114, 2, 119, 6, tc);
-    P.line(125, 2, 120, 6, tc);
-  }
-}
-
-const dist = (m) => (d.imperial ? (m >= 1609 ? (m / 1609).toFixed(1) + "mi" : Math.round(m * 3.281) + "ft") : m >= 1000 ? (m / 1000).toFixed(1) + "km" : m + "m");
-const nodeName = (long, short) => (d.longNames ? long : short);
-
-function drawScreen(ctx, id, step = 0) {
-  const P = painter(ctx);
-  P.rect(0, 0, W, H, P.bg);
-  switch (id) {
-    case "home": {
-      header(P, d.headingBold ? "Home" : "", { mail: true });
-      P.text("3/5 online", 2, LINE[0]);
-      P.text("2h 14m", 126, LINE[0], { align: "right" });
-      P.text("⌖ 7 Sat", 2, LINE[1]);
-      P.text("ChUtil 12%", 64, LINE[2], { align: "center" });
-      P.text(d.longName || "Kira GAT", 2, LINE[3]);
-      P.text("3.98V", 126, LINE[3], { align: "right" });
-      break;
-    }
-    case "messages": {
-      header(P, "#LongFast", { mail: true });
-      if (d.bubbles) {
-        P.frame(2, 14, 92, 13);
-        P.text("Anna: Treffen 18h?", 5, 15);
-        P.frame(36, 30, 90, 13);
-        P.text("Ok, bin da", 123, 31, { align: "right" });
-      } else {
-        P.text(`${nodeName("Anna Berg", "ANNA")} 3m`, 2, LINE[0], { bold: true });
-        P.text("Treffen um 18 Uhr am", 2, LINE[1]);
-        P.text("Parkplatz?", 2, LINE[2]);
-        P.text(`${d.shortName || "KIRA"}: Ok, bin da`, 2, LINE[3]);
-      }
-      break;
-    }
-    case "nodes": {
-      const titles = ["Last Heard", "Hops/Sig", "Distance"];
-      const mode = step % 3;
-      header(P, titles[mode]);
-      const rows = [
-        ["ANNA", "Anna Berg", "1m", "1 ▂▄▆", 1200],
-        ["BERT", "Bert K.", "4m", "0 ▂▄▆█", 350],
-        ["RPT1", "Repeater Nord", "12m", "2 ▂", 4800],
-        ["KAI", "Kai", "1h", "3 ▂▄", 0],
-      ];
-      rows.forEach(([s, l, t, h, m], i) => {
-        const y = LINE[i] - 1;
-        P.text(nodeName(l, s), 2, y);
-        P.text(mode === 0 ? t : mode === 1 ? h : m ? dist(m) : "?", 126, y, { align: "right" });
-      });
-      break;
-    }
-    case "location": {
-      if (d.radar) {
-        header(P, "Radar");
-        P.circle(64, 38, 24);
-        P.circle(64, 38, 12);
-        P.line(64, 14, 64, 62);
-        P.line(40, 38, 88, 38);
-        P.text("N", 64, 13, { px: 8, align: "center" });
-        P.circle(76, 30, 2, true);
-        P.circle(56, 48, 2, true);
-        P.circle(64, 38, 1, true);
-        P.text("4.8km", 126, 52, { align: "right", px: 9 });
-      } else {
-        header(P, "Bearings");
-        [
-          ["ANNA", "Anna Berg", 1200, 40],
-          ["BERT", "Bert K.", 350, 200],
-          ["RPT1", "Repeater Nord", 4800, 320],
-        ].forEach(([s, l, m, deg], i) => {
-          const y = LINE[i];
-          P.text(nodeName(l, s), 2, y - 1);
-          P.text(dist(m), 104, y - 1, { align: "right" });
-          const a = ((deg - 90) * Math.PI) / 180,
-            cx = 117,
-            cy = y + 5;
-          P.poly([
-            [cx + Math.cos(a) * 5, cy + Math.sin(a) * 5],
-            [cx + Math.cos(a + 2.5) * 4, cy + Math.sin(a + 2.5) * 4],
-            [cx + Math.cos(a - 2.5) * 4, cy + Math.sin(a - 2.5) * 4],
-          ]);
-        });
-      }
-      break;
-    }
-    case "gps": {
-      header(P, "Position");
-      P.text("⌖ 7 Sat  ±4m", 2, LINE[0]);
-      P.text(d.imperial ? "Alt: 112ft" : "Alt: 34m", 2, LINE[1]);
-      P.text("52.39125, 13.06402", 2, LINE[2]);
-      P.text("vor 12 s", 2, LINE[3]);
-      // kleiner Kompass rechts
-      P.circle(110, 36, 14);
-      P.text("N", 110, d.northTop ? 22 : 40, { px: 8, align: "center" });
-      P.poly([
-        [110, 25],
-        [106, 38],
-        [114, 38],
-      ]);
-      break;
-    }
-    case "lora": {
-      header(P, "LoRa");
-      P.text(`${d.longNames ? d.longName : d.shortName}  BLE: a3f1`, 2, LINE[0]);
-      P.text("Role: Client", 2, LINE[1]);
-      P.text("EU_868/LongFast", 2, LINE[2]);
-      P.text("869.525MHz", 2, LINE[3]);
-      P.text("ChUtil", 2, LINE[4] - 2);
-      P.frame(36, LINE[4], 60, 7);
-      P.rect(38, LINE[4] + 2, 8, 3);
-      P.text("12%", 126, LINE[4] - 2, { align: "right" });
-      break;
-    }
-    case "system": {
-      header(P, "System");
-      [
-        ["Heap", " 38%"],
-        ["Flash", " 61%"],
-        ["Akku", "3.98V"],
-        ["Uptime", "2h 14m"],
-      ].forEach(([k, v], i) => {
-        P.text(k, 2, LINE[i]);
-        P.text(v, 126, LINE[i], { align: "right" });
-      });
-      P.text("ThinkKira 0.5.0", 64, LINE[4] - 1, { align: "center", px: 9 });
-      break;
-    }
-    case "clock": {
-      header(P, "");
-      const t = d.use12h ? "12:45" : "12:45";
-      if (d.analogClock) {
-        P.circle(64, 38, 24);
-        for (let i = 0; i < 12; i++) {
-          const a = (i * Math.PI) / 6;
-          P.line(64 + Math.cos(a) * 21, 38 + Math.sin(a) * 21, 64 + Math.cos(a) * 24, 38 + Math.sin(a) * 24);
-        }
-        P.line(64, 38, 64 + Math.cos(-1.05) * 13, 38 + Math.sin(-1.05) * 13);
-        P.line(64, 38, 64, 38 + 20);
-      } else {
-        P.text(t, 64, 18, { px: 30, bold: true, align: "center" });
-        if (d.use12h) P.text("PM", 120, 40, { align: "right" });
-        P.text("Sa, 06.12.2026", 64, 52, { align: "center" });
-      }
-      break;
-    }
-    case "favorites": {
-      header(P, nodeName("Anna Berg", "ANNA"));
-      P.text("Signal: gut  1 Hop", 2, LINE[0]);
-      P.text("Gehört: vor 1m", 2, LINE[1]);
-      P.text(`Entf.: ${dist(1200)}`, 2, LINE[2]);
-      P.text("Akku: 64%", 2, LINE[3]);
-      P.circle(110, 36, 13);
-      P.poly([
-        [118, 28],
-        [106, 36],
-        [111, 40],
-      ]);
-      break;
-    }
-    case "waypoint": {
-      header(P, "Wegpunkt");
-      P.text("Treffpunkt", 2, LINE[0], { bold: true });
-      P.text("von ANNA", 2, LINE[1]);
-      P.text(dist(650), 2, LINE[2] + 3, { px: 16, bold: true });
-      P.circle(110, 36, 13);
-      P.poly([
-        [104, 26],
-        [112, 38],
-        [106, 40],
-      ]);
-      break;
-    }
-    case "boot": {
-      // Startbild: Name groß, Version klein
-      P.text("ThinkKira", 64, 12, { px: 20, bold: true, align: "center" });
-      P.text("GAT562 30S T9", 64, 36, { align: "center" });
-      P.text("0.5.0", 64, 50, { align: "center" });
-      break;
-    }
-    case "compose": {
-      header(P, "To: #LongFast");
-      P.text("Bin gleich da, wa", 2, LINE[0]);
-      P.rect(2 + P.width("Bin gleich da, wa"), LINE[0], 1, 11);
-      P.line(0, 51, W - 1, 51);
-      P.text("9: w x y z W X Y Z", 2, 53, { px: 9 });
-      P.text("23/200", 126, LINE[2], { align: "right", px: 9 });
-      break;
-    }
-    case "canned": {
-      header(P, "To: #LongFast");
-      const list = d.replies.length ? d.replies : ["(keine)"];
-      const off = Math.max(0, Math.min(step % list.length, list.length - 4));
-      list.slice(off, off + 4).forEach((r, i) => {
-        const y = LINE[i] - 1;
-        if (off + i === step % list.length) {
-          P.rect(0, y, W, 11);
-          P.text(r, 3, y, { color: P.bg });
-        } else P.text(r, 3, y);
-      });
-      break;
-    }
-    case "menu": {
-      header(P, "Aktion");
-      ["Zurück", "Nachricht senden", "Position senden", "Bluetooth aus"].forEach((r, i) => {
-        const y = LINE[i] - 1;
-        if (i === 1) {
-          P.rect(0, y, W, 11);
-          P.text("> " + r, 3, y, { color: P.bg });
-        } else P.text("  " + r, 3, y);
-      });
-      break;
-    }
-    case "banner": {
-      drawScreen(ctx, "home");
-      P.rect(8, 16, 112, 38, P.bg);
-      P.frame(8, 16, 112, 38);
-      P.text("Neue Nachricht", 64, 19, { align: "center", bold: true });
-      P.text(`${nodeName("Anna Berg", "ANNA")}: Treffen 18h?`, 64, 33, { align: "center" });
-      break;
-    }
-    case "pin": {
-      header(P, "Bluetooth");
-      P.text("Kopplung mit Handy", 64, LINE[0], { align: "center" });
-      P.text("123 456", 64, LINE[1] + 2, { px: 22, bold: true, align: "center" });
-      P.text(`Name: ${d.shortName || "KIRA"}_a3f1`, 64, LINE[3] + 3, { align: "center", px: 9 });
-      break;
-    }
-  }
-}
-
-// 1-Bit wie das echte OLED, vergrößert in Display-Farbe
-function renderInto(canvas, id, step, zoom) {
-  const off = document.createElement("canvas");
-  off.width = W;
-  off.height = H;
-  const ctx = off.getContext("2d");
-  drawScreen(ctx, id, step);
-  const px = ctx.getImageData(0, 0, W, H).data;
-  const big = canvas.getContext("2d");
-  big.fillStyle = "#05070a";
-  big.fillRect(0, 0, W * zoom, H * zoom);
-  const on = COLORS[d.color][1];
-  const gap = zoom >= 3 ? 1 : 0;
-  for (let y0 = 0; y0 < H; y0++) {
-    const y = d.flip ? H - 1 - y0 : y0;
-    big.fillStyle = d.color === "gelbblau" && y0 < 16 ? "#ffd84a" : on;
-    for (let x0 = 0; x0 < W; x0++) {
-      const x = d.flip ? W - 1 - x0 : x0;
-      if (px[(y * W + x) * 4] > 110) big.fillRect(x0 * zoom, y0 * zoom, zoom - gap, zoom - gap);
-    }
-  }
-}
-
-let step = 0;
-function renderPreview() {
-  const all = [...PAGES, ...EXTRA];
-  const item = all.find((p) => p.id === sel) || PAGES[0];
-  const rot = rotation();
-  const idx = rot.findIndex((p) => p.id === sel);
-  ui.title.textContent = idx >= 0 ? `Seite ${idx + 1}/${rot.length}: ${item.name}` : item.name;
-  ui.hint.textContent = !shown(sel) ? "Diese Seite ist ausgeblendet." : sel === "nodes" ? "Knotenliste wechselt am Gerät alle paar Sekunden die Ansicht (hier: „Weiter“)." : sel === "canned" ? "Steuerkreuz hoch/runter wählt, OK sendet (hier: „Weiter“)." : "";
-  renderInto(ui.big, sel, step, ZOOM);
-  for (const [id, c] of ui.thumbs) renderInto(c, id, 0, 1);
-}
-
-// ---------- Bedienfeld ----------
-const field = (title, ...kids) => el("fieldset", { class: "border rounded p-3 mb-3" }, el("legend", { class: "float-none w-auto px-1 fs-6 fw-bold" }, title), ...kids);
-const check1 = (key, label, help) =>
-  el(
-    "div",
-    { class: "form-check" },
-    el("input", { class: "form-check-input", type: "checkbox", id: "tkg-" + key, checked: d[key], onchange: (e) => ((d[key] = e.target.checked), changed()) }),
-    el("label", { class: "form-check-label", for: "tkg-" + key }, label, help ? el("span", { class: "text-muted small" }, " – " + help) : null),
-  );
-const num = (key, label, max) =>
-  el(
-    "div",
-    { class: "col-sm-6" },
-    el("label", { class: "form-label small mb-0" }, label),
-    el("input", { class: "form-control form-control-sm", type: "number", min: 0, max, value: d[key], onchange: (e) => ((d[key] = Math.max(0, Math.min(max, +e.target.value || 0))), changed()) }),
-  );
-const txt = (key, label, max) =>
-  el(
-    "div",
-    { class: "col-sm-6" },
-    el("label", { class: "form-label small mb-0" }, label),
-    el("input", { class: "form-control form-control-sm", maxlength: max, value: d[key], onchange: (e) => ((d[key] = e.target.value.slice(0, max)), changed()) }),
-  );
+})();
+let previewPage = 0;
+let previewQuick = false;
+let root;
+const dev = { device: null, transport: null, kind: "", status: "nicht verbunden", version: null, line: null, live: localStorage.getItem("tk-gat-live") !== "0", timer: null };
 
 function changed() {
-  save();
-  renderPreview();
-  ui.cli.value = cliText();
+  localStorage.setItem(KEY, JSON.stringify(d));
+  render();
+  if (dev.device && dev.live) {
+    clearTimeout(dev.timer);
+    dev.timer = setTimeout(() => sendDesign(true), 800);
+  }
 }
 
-function thumb(p) {
-  const c = el("canvas", { width: W, height: H, style: { width: "128px", height: "64px", imageRendering: "pixelated", cursor: "pointer" }, class: "rounded" });
-  ui.thumbs.push([p.id, c]);
-  const active = sel === p.id;
+// ---------- Gerät (Meshtastic-Protokoll, USB oder Bluetooth) ----------
+let kbuf = {};
+async function connect(kind) {
+  if (kind === "usb" && !("serial" in navigator)) return msg("USB geht nur in Chrome oder Edge am Computer.", true);
+  if (kind === "ble" && !("bluetooth" in navigator)) return msg("Bluetooth geht nur in Chrome oder Edge.", true);
+  try {
+    dev.status = "verbinde …";
+    render();
+    const transport = kind === "usb" ? await TransportSerial.create(115200) : await TransportWebBluetooth.create();
+    const device = new MeshDevice(transport);
+    Object.assign(dev, { device, transport, kind: kind === "usb" ? "USB" : "Bluetooth" });
+    device.events.onDeviceStatus.subscribe((st) => {
+      if (st === 7) {
+        dev.status = "verbunden (" + dev.kind + ")";
+        render();
+        loadFromDevice(false);
+      } else if (st === 2 && dev.device === device) {
+        reset("getrennt");
+      }
+    });
+    device.events.onMeshPacket.subscribe((p) => {
+      const v = p.payloadVariant?.case === "decoded" ? p.payloadVariant.value : null;
+      if (v && v.portnum === KIRA_PORT) onLine(new TextDecoder().decode(v.payload));
+    });
+    await device.configure();
+  } catch (e) {
+    reset("nicht verbunden");
+    msg("Verbinden ging nicht: " + (e.message || e), true);
+  }
+}
+function reset(status) {
+  Object.assign(dev, { device: null, transport: null, version: null, line: null, status });
+  render();
+}
+async function disconnect() {
+  const { device, transport } = dev;
+  reset("getrennt");
+  try {
+    device?.complete?.();
+  } catch {}
+  try {
+    await transport?.disconnect?.();
+  } catch {}
+}
+
+let pendingLoad = false;
+function onLine(line) {
+  if (line.startsWith("k|end|")) {
+    dev.version = line.slice(6);
+    const k = kbuf;
+    kbuf = {};
+    if (!k.order) return msg("Die Firmware auf dem Gerät kennt den Designer noch nicht (ab 0.6.0).", true);
+    dev.line = `D|${k.order}|${k.pages}|${k.start}|${k.bar}|${k.replies ?? ""}`;
+    if (pendingLoad) {
+      pendingLoad = false;
+      const x = fromLine(dev.line);
+      if (x) {
+        d = x;
+        localStorage.setItem(KEY, JSON.stringify(d));
+        msg("Design vom Gerät geladen.");
+      }
+    }
+    render();
+  } else if (line.startsWith("k|ok|design")) {
+    dev.line = toLine(d);
+    render();
+  } else if (line.startsWith("k|")) {
+    const i = line.indexOf("=");
+    if (i > 2) kbuf[line.slice(2, i)] = line.slice(i + 1);
+  } else if (line.startsWith("err|")) msg("Gerät: " + line.slice(4), true);
+}
+
+async function send(text) {
+  if (!dev.device) return;
+  await dev.device.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
+}
+
+async function loadFromDevice(take = true) {
+  pendingLoad = take;
+  kbuf = {};
+  await send("kget");
+}
+
+async function sendDesign(quiet = false) {
+  if (!dev.device) return msg("Erst ein Gerät per USB oder Bluetooth verbinden.", true);
+  const line = toLine(d);
+  if (line.length > 215 || d.replies.map(clean).filter(Boolean).join(";").length > MAX_REPLIES_TOTAL)
+    return msg(`Schnellantworten zu lang (zusammen höchstens ${MAX_REPLIES_TOTAL} Zeichen).`, true);
+  await send("kset|design=" + line);
+  if (!quiet) msg("Design ans Gerät übertragen.");
+}
+
+// ---------- Datei ----------
+function exportFile() {
+  const blob = new Blob([JSON.stringify({ format: "thinkkira-gat-design", version: 3, ...d }, null, 2)], { type: "application/json" });
+  const a = el("a", { href: URL.createObjectURL(blob), download: "thinkkira-gat-design.json" });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function importFile() {
+  const inp = el("input", { type: "file", accept: ".json,application/json" });
+  inp.addEventListener("change", async () => {
+    try {
+      const x = JSON.parse(await inp.files[0].text());
+      if (x.format !== "thinkkira-gat-design") throw new Error("keine ThinkKiraGAT-Design-Datei");
+      d = normalize(x);
+      changed();
+      msg("Design-Datei geladen.");
+    } catch (e) {
+      msg("Datei passt nicht: " + e.message, true);
+    }
+  });
+  inp.click();
+}
+
+// ---------- Meldung ----------
+let msgTimer;
+function msg(text, bad = false) {
+  const box = root.querySelector(".tk-msg");
+  box.className = "tk-msg alert py-2 " + (bad ? "alert-danger" : "alert-success");
+  box.textContent = text;
+  box.hidden = false;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => (box.hidden = true), bad ? 12000 : 5000);
+}
+
+// ---------- Vorschau 128×64 (wie die Firmware zeichnet) ----------
+const SAMPLE = { name: "Kira GAT", nodes: 3, msgs: 2, volt: 3.92, pct: 78, last: { from: "Anna", text: "Bin gleich da" }, sig: "ANNA SNR 6.5" };
+
+function seqOf() {
+  const s = [...d.order].filter((c) => d.pages.includes(c)).map(Number);
+  return s.length ? s : [STATUS];
+}
+
+function drawPreview(cv) {
+  const S = 3;
+  const g = cv.getContext("2d");
+  cv.width = 128 * S;
+  cv.height = 64 * S;
+  g.scale(S, S);
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, 128, 64);
+  g.fillStyle = "#fff";
+  g.strokeStyle = "#fff";
+  g.lineWidth = 1;
+  g.textBaseline = "top";
+  const font = (px) => (g.font = `${px === 16 ? 15 : 10}px Arial, Helvetica, sans-serif`);
+  const text = (x, y, t, align = "left") => {
+    g.textAlign = align;
+    g.fillText(t, x, y);
+  };
+  const inv = (y, h, t, right) => {
+    g.fillRect(0, y, 128, h);
+    g.fillStyle = "#000";
+    text(2, y, t);
+    if (right) text(128, y, right, "right");
+    g.fillStyle = "#fff";
+  };
+  const seq = seqOf();
+  const page = seq[Math.min(previewPage, seq.length - 1)];
+  // Statuszeile
+  const bar = (title) => {
+    font(10);
+    text(0, 0, title);
+    const titleEnd = g.measureText(title).width + 4;
+    let x = 128;
+    if (d.bar.includes("i")) {
+      g.strokeRect(x - 17.5, 2.5, 14, 7);
+      g.fillRect(x - 3, 4, 2, 4);
+      g.fillRect(x - 16, 4, Math.round((SAMPLE.pct * 11) / 100) + 1, 4);
+      x -= 20;
+    }
+    for (const [c, t] of [
+      ["p", SAMPLE.pct + "%"],
+      ["m", "N" + SAMPLE.msgs],
+      ["k", "K" + SAMPLE.nodes],
+    ]) {
+      if (!d.bar.includes(c)) continue;
+      if (x - g.measureText(t).width < titleEnd) break; // wie das Gerät: nicht in den Titel schreiben
+      text(x, 0, t, "right");
+      x -= g.measureText(t).width + 4;
+    }
+    g.fillRect(0, 12, 128, 1);
+    seq.forEach((p, i) => {
+      const px = 64 - seq.length * 4 + i * 8 + 4;
+      if (p === page) g.fillRect(px - 1, 61, 3, 3);
+      else g.fillRect(px, 62, 1, 1);
+    });
+  };
+  if (page === 0) {
+    bar("ThinkKira GAT");
+    let y = 14;
+    for (const w of d.start) {
+      if (y >= 54) break;
+      if (w === "n" || w === "c") {
+        font(16);
+        text(64, y, w === "n" ? SAMPLE.name : "12:34  07.12.", "center");
+        y += 18;
+        continue;
+      }
+      font(10);
+      const t = {
+        k: "Knoten: " + SAMPLE.nodes,
+        m: "Nachrichten: " + SAMPLE.msgs,
+        l: SAMPLE.last.from + ": " + SAMPLE.last.text,
+        s: SAMPLE.sig,
+        b: `Akku: ${SAMPLE.volt.toFixed(2)} V  ${SAMPLE.pct}%`,
+        u: "Laufzeit: 2h05m",
+        h: "Mitte = Ping",
+      }[w];
+      text(64, y, t, "center");
+      y += 12;
+    }
+  } else if (page === 1 && previewQuick) {
+    bar("Antwort wählen");
+    const list = [...d.replies, "Text schreiben ...", "« Zurück"].slice(0, 4);
+    list.forEach((r, i) => (i === 0 ? inv(14 + i * 11, 11, r) : text(2, 14 + i * 11, r)));
+  } else if (page === 1) {
+    bar("Nachrichten");
+    text(0, 13, SAMPLE.last.from + " (2m)");
+    text(0, 23, SAMPLE.last.text);
+    text(0, 35, "Ich (5m)");
+    text(6, 45, d.replies[0] ?? "OK");
+  } else if (page === 2) {
+    bar("Knoten");
+    [
+      ["Anna", "6dB 2m"],
+      ["Basis", "-3dB 9m"],
+      ["Kira-77F0", "2H 14m"],
+    ].forEach(([n, r], i) => (i === 0 ? inv(14, 12, n, r) : (text(0, 13 + i * 12, n), text(128, 13 + i * 12, r, "right"))));
+  } else if (page === 3) {
+    bar("Navi");
+    g.beginPath();
+    g.arc(22, 37, 20, 0, 2 * Math.PI);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(35, 24);
+    g.lineTo(18, 33);
+    g.lineTo(26, 41);
+    g.closePath();
+    g.fill();
+    g.beginPath();
+    g.moveTo(22, 37);
+    g.lineTo(13, 46);
+    g.stroke();
+    text(22, 13, "N", "center");
+    text(46, 13, "Anna");
+    font(16);
+    text(46, 25, "850 m");
+    font(10);
+    text(46, 44, "Norden oben");
+  } else {
+    bar("Status");
+    text(0, 13, "v0.6.0  Kira-Funk");
+    text(0, 24, "12:34  07.12.2026  22 dBm");
+    text(0, 35, "Kanal 2.1%  TX 0.4%  GPS OK");
+    text(0, 46, "Akku 3.92 V  Lauf 2h05m");
+  }
+}
+
+// ---------- Oberfläche ----------
+function move(arr, i, dir) {
+  const j = i + dir;
+  if (j < 0 || j >= arr.length) return arr;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  return arr;
+}
+
+function pagesCard() {
+  const order = [...d.order];
   return el(
     "div",
-    {
-      class: "text-center p-1 rounded " + (active ? "border border-primary" : "border"),
-      style: { width: "140px", opacity: shown(p.id) ? 1 : 0.4 },
-      onclick: () => {
-        sel = p.id;
-        step = 0;
-        render();
-      },
-    },
-    c,
-    el("div", { class: "small text-truncate", title: p.name }, p.name.replace(/ \(.*\)$/, "")),
+    { class: "card mb-3" },
+    el("div", { class: "card-header fw-bold" }, icon("fa-layer-group"), "Seiten"),
+    el(
+      "ul",
+      { class: "list-group list-group-flush" },
+      order.map((c, i) => {
+        const p = Number(c);
+        const on = d.pages.includes(c);
+        return el(
+          "li",
+          { class: "list-group-item d-flex align-items-center tk-row" },
+          el(
+            "div",
+            { class: "form-check form-switch mb-0 flex-grow-1" },
+            el("input", {
+              class: "form-check-input",
+              type: "checkbox",
+              id: "tk-p" + c,
+              checked: on,
+              disabled: p === STATUS,
+              onchange: (e) => {
+                d.pages = e.target.checked ? d.pages + c : d.pages.replace(c, "");
+                changed();
+              },
+            }),
+            el("label", { class: "form-check-label", for: "tk-p" + c }, PAGES[p], p === STATUS ? el("span", { class: "text-muted small ms-1" }, "(immer an)") : null),
+          ),
+          btn("", "fa-arrow-up", "outline-secondary", () => ((d.order = move(order, i, -1).join("")), changed()), { disabled: i === 0, title: "nach oben" }),
+          btn("", "fa-arrow-down", "outline-secondary", () => ((d.order = move(order, i, 1).join("")), changed()), { disabled: i === order.length - 1, title: "nach unten" }),
+        );
+      }),
+    ),
+    el("div", { class: "card-footer small text-muted" }, "Steuerkreuz rechts/links und Tasten 1–5 folgen dieser Reihenfolge."),
+  );
+}
+
+function startCard() {
+  const chosen = [...d.start];
+  const rest = Object.keys(WIDGETS).filter((c) => !chosen.includes(c));
+  // wie die Firmware: neue Zeile nur, solange y < 54
+  let y = 14,
+    tooMany = false;
+  for (const c of chosen) {
+    if (y >= 54) tooMany = true;
+    y += c === "n" ? 18 : 12;
+  }
+  return el(
+    "div",
+    { class: "card mb-3" },
+    el("div", { class: "card-header fw-bold" }, icon("fa-house"), "Startseite"),
+    el(
+      "ul",
+      { class: "list-group list-group-flush" },
+      chosen.map((c, i) =>
+        el(
+          "li",
+          { class: "list-group-item d-flex align-items-center tk-row" },
+          el("span", { class: "flex-grow-1" }, WIDGETS[c]),
+          btn("", "fa-arrow-up", "outline-secondary", () => ((d.start = move(chosen, i, -1).join("")), changed()), { disabled: i === 0, title: "nach oben" }),
+          btn("", "fa-arrow-down", "outline-secondary", () => ((d.start = move(chosen, i, 1).join("")), changed()), { disabled: i === chosen.length - 1, title: "nach unten" }),
+          btn("", "fa-xmark", "outline-danger", () => ((d.start = d.start.replace(c, "")), changed()), { title: "entfernen" }),
+        ),
+      ),
+      chosen.length ? null : el("li", { class: "list-group-item text-muted" }, "Keine Bausteine."),
+    ),
+    el(
+      "div",
+      { class: "card-body" },
+      rest.length
+        ? el(
+            "div",
+            { class: "input-group input-group-sm" },
+            el("select", { class: "form-select tk-add" }, rest.map((c) => el("option", { value: c }, WIDGETS[c]))),
+            btn("Hinzufügen", "fa-plus", "primary", () => {
+              d.start += root.querySelector(".tk-add").value;
+              changed();
+            }),
+          )
+        : null,
+      tooMany ? el("div", { class: "form-text text-warning" }, icon("fa-triangle-exclamation"), "Nicht alles passt auf den Bildschirm, untere Bausteine fallen weg.") : null,
+    ),
+  );
+}
+
+function barCard() {
+  return el(
+    "div",
+    { class: "card mb-3" },
+    el("div", { class: "card-header fw-bold" }, icon("fa-grip-lines"), "Statuszeile"),
+    el(
+      "div",
+      { class: "card-body d-flex flex-wrap tk-row" },
+      Object.entries(BAR).map(([c, t]) =>
+        el(
+          "div",
+          { class: "form-check" },
+          el("input", {
+            class: "form-check-input",
+            type: "checkbox",
+            id: "tk-b" + c,
+            checked: d.bar.includes(c),
+            onchange: (e) => {
+              d.bar = e.target.checked ? d.bar + c : d.bar.replace(c, "");
+              changed();
+            },
+          }),
+          el("label", { class: "form-check-label", for: "tk-b" + c }, t),
+        ),
+      ),
+    ),
+  );
+}
+
+function repliesCard() {
+  return el(
+    "div",
+    { class: "card mb-3" },
+    el("div", { class: "card-header fw-bold" }, icon("fa-reply"), `Schnellantworten (max. ${MAX_REPLIES})`),
+    el(
+      "ul",
+      { class: "list-group list-group-flush" },
+      d.replies.map((r, i) =>
+        el(
+          "li",
+          { class: "list-group-item d-flex align-items-center tk-row" },
+          el("input", {
+            class: "form-control form-control-sm tk-reply",
+            maxlength: MAX_REPLY_LEN,
+            value: r,
+            "aria-label": "Schnellantwort " + (i + 1),
+            onchange: (e) => {
+              d.replies[i] = clean(e.target.value);
+              d.replies = d.replies.filter(Boolean);
+              changed();
+            },
+          }),
+          btn("", "fa-arrow-up", "outline-secondary", () => (move(d.replies, i, -1), changed()), { disabled: i === 0, title: "nach oben" }),
+          btn("", "fa-arrow-down", "outline-secondary", () => (move(d.replies, i, 1), changed()), { disabled: i === d.replies.length - 1, title: "nach unten" }),
+          btn("", "fa-xmark", "outline-danger", () => (d.replies.splice(i, 1), changed()), { title: "entfernen" }),
+        ),
+      ),
+    ),
+    el(
+      "div",
+      { class: "card-body" },
+      d.replies.length < MAX_REPLIES
+        ? el(
+            "div",
+            { class: "input-group input-group-sm" },
+            el("input", { class: "form-control tk-newreply", maxlength: MAX_REPLY_LEN, placeholder: "Neue Antwort", onkeydown: (e) => e.key === "Enter" && addReply() }),
+            btn("Hinzufügen", "fa-plus", "primary", addReply),
+          )
+        : null,
+      el("div", { class: "form-text" }, `Bis ${MAX_REPLY_LEN} Zeichen, ohne | und ;. Zusammen höchstens ${MAX_REPLIES_TOTAL} Zeichen (jetzt ${d.replies.join(";").length}).`),
+    ),
+  );
+}
+function addReply() {
+  const t = clean(root.querySelector(".tk-newreply").value);
+  if (!t) return;
+  d.replies.push(t);
+  changed();
+}
+
+function deviceCard() {
+  const on = !!dev.device;
+  const same = on && dev.line === toLine(d);
+  return el(
+    "div",
+    { class: "card card-body mb-3" },
+    el(
+      "div",
+      { class: "d-flex flex-wrap gap-2 align-items-center" },
+      el("span", { class: "fw-bold me-1" }, icon("fa-microchip"), "Gerät:"),
+      on ? btn("Trennen", "fa-times", "outline-secondary", disconnect) : [btn("USB", "fa-plug", "primary", () => connect("usb")), btn("Bluetooth", "fa-bluetooth-b", "outline-primary", () => connect("ble"))],
+      el("span", { class: "badge " + (on ? "text-bg-success" : "text-bg-secondary") }, dev.status + (dev.version ? " · ThinkKira GAT " + dev.version : "")),
+      on && dev.line ? el("span", { class: "badge " + (same ? "text-bg-success" : "text-bg-warning") }, same ? "Gerät aktuell" : "Gerät weicht ab") : null,
+    ),
+    on
+      ? el(
+          "div",
+          { class: "d-flex flex-wrap gap-2 align-items-center border-top mt-2 pt-2" },
+          btn("Vom Gerät laden", "fa-download", "outline-primary", () => loadFromDevice(true)),
+          btn("Aufs Gerät übertragen", "fa-upload", "primary", () => sendDesign()),
+          btn("Gerät auf Standard", "fa-rotate-left", "outline-secondary", () => send("kset|design=" + toLine(DEFAULT)).then(() => loadFromDevice(true))),
+          el(
+            "div",
+            { class: "form-check form-switch mb-0 ms-2" },
+            el("input", {
+              class: "form-check-input",
+              type: "checkbox",
+              id: "tk-live",
+              checked: dev.live,
+              onchange: (e) => {
+                dev.live = e.target.checked;
+                localStorage.setItem("tk-gat-live", dev.live ? "1" : "0");
+              },
+            }),
+            el("label", { class: "form-check-label", for: "tk-live" }, "Änderungen sofort übertragen"),
+          ),
+        )
+      : el("div", { class: "form-text" }, "Ohne Gerät: Entwurf bleibt im Browser gespeichert. USB und Bluetooth gehen in Chrome oder Edge."),
+  );
+}
+
+function previewCard() {
+  const seq = seqOf();
+  if (previewPage >= seq.length) previewPage = 0;
+  const cv = el("canvas", { class: "tk-screen d-block mx-auto", role: "img", "aria-label": "Vorschau des Bildschirms" });
+  drawPreview(cv);
+  const page = seq[previewPage];
+  return el(
+    "div",
+    { class: "card mb-3 tk-sticky" },
+    el("div", { class: "card-header fw-bold" }, icon("fa-display"), "Vorschau"),
+    el(
+      "div",
+      { class: "card-body" },
+      cv,
+      el(
+        "div",
+        { class: "d-flex justify-content-center align-items-center gap-2 mt-3" },
+        btn("", "fa-chevron-left", "outline-secondary", () => ((previewPage = (previewPage + seq.length - 1) % seq.length), (previewQuick = false), render()), { title: "vorige Seite" }),
+        el("span", { class: "text-muted small" }, PAGES[page] + ` (${previewPage + 1}/${seq.length})`),
+        btn("", "fa-chevron-right", "outline-secondary", () => ((previewPage = (previewPage + 1) % seq.length), (previewQuick = false), render()), { title: "nächste Seite" }),
+      ),
+      page === 1
+        ? el(
+            "div",
+            { class: "form-check form-switch d-flex justify-content-center gap-2 mt-2" },
+            el("input", { class: "form-check-input", type: "checkbox", id: "tk-q", checked: previewQuick, onchange: (e) => ((previewQuick = e.target.checked), render()) }),
+            el("label", { class: "form-check-label small", for: "tk-q" }, "Schnellantwort zeigen"),
+          )
+        : null,
+      el("div", { class: "form-text text-center" }, "Beispieldaten. Schrift am Gerät kann leicht abweichen."),
+    ),
+    el(
+      "div",
+      { class: "card-footer d-flex flex-wrap gap-2" },
+      btn("Exportieren", "fa-file-export", "outline-primary", exportFile),
+      btn("Importieren", "fa-file-import", "outline-primary", importFile),
+      btn("Standard", "fa-rotate-left", "outline-secondary", () => ((d = copy(DEFAULT)), changed())),
+    ),
   );
 }
 
 function render() {
-  ui.thumbs = [];
-  ui.big = el("canvas", { width: W * ZOOM, height: H * ZOOM, class: "rounded", style: { maxWidth: "100%", imageRendering: "pixelated", background: "#05070a" } });
-  ui.title = el("div", { class: "fw-bold mb-2" });
-  ui.hint = el("div", { class: "form-text" });
-  const rot = PAGES.filter((p) => shown(p.id));
-  const go = (dir) => () => {
-    const list = rotation();
-    const i = list.findIndex((p) => p.id === sel);
-    if (i < 0) sel = list[0]?.id || "home";
-    else sel = list[(i + dir + list.length) % list.length].id;
-    step = 0;
-    render();
-  };
-
-  const preview = field(
-    "Vorschau 128×64",
-    ui.title,
-    el("div", { class: "p-3 rounded", style: { background: "#2b2f36", display: "inline-block", maxWidth: "100%" } }, ui.big),
-    el(
-      "div",
-      { class: "mt-2 d-flex flex-wrap gap-2" },
-      el("button", { type: "button", class: "btn btn-sm btn-outline-secondary", onclick: go(-1) }, icon("caret-left"), "Seite"),
-      el("button", { type: "button", class: "btn btn-sm btn-outline-secondary", onclick: go(1) }, "Seite", icon("caret-right", "ms-1")),
-      el("button", { type: "button", class: "btn btn-sm btn-outline-secondary", onclick: () => (step++, renderPreview()) }, icon("redo"), "Weiter"),
-    ),
-    ui.hint,
-    el("div", { class: "form-text" }, "Beispielwerte, Schrift wie am Gerät (Arial 10). Kleine Abweichungen möglich."),
-  );
-
-  const pages = field(
-    "Seiten der Firmware (Reihenfolge fest)",
-    el(
-      "ul",
-      { class: "list-group mb-2" },
-      ...PAGES.map((p) =>
-        el(
-          "li",
-          { class: "list-group-item d-flex align-items-center gap-2 py-1" },
-          el("input", {
-            class: "form-check-input m-0",
-            type: "checkbox",
-            checked: shown(p.id),
-            disabled: !p.hide,
-            title: p.hide ? "ein/aus" : "immer an",
-            onchange: (e) => {
-              d.hidden = e.target.checked ? d.hidden.filter((x) => x !== p.id) : [...d.hidden, p.id];
-              changed();
-              render();
-            },
-          }),
-          el("a", { href: "#", class: "flex-grow-1 text-decoration-none" + (shown(p.id) ? "" : " text-muted"), onclick: (e) => (e.preventDefault(), (sel = p.id), (step = 0), render()) }, p.name),
-        ),
-      ),
-    ),
-    el("div", { class: "form-text" }, "Am Gerät: Menü-Taste → Bildschirme ein/aus. Nachrichten bleiben immer an."),
-  );
-
-  const extra = field("Weitere Bildschirme", el("div", { class: "d-flex flex-wrap gap-2" }, ...EXTRA.map(thumb)));
-  const strip = field("Alle Seiten", el("div", { class: "d-flex flex-wrap gap-2" }, ...rot.map(thumb)));
-
-  const settings = field(
-    "Anzeige",
-    el(
-      "div",
-      { class: "row g-2 mb-2" },
-      txt("longName", "Gerätename (lang)", 39),
-      txt("shortName", "Kurzname (4 Zeichen)", 4),
-      num("screenOn", "Display aus nach (s, 0 = Standard 10 min)", 3600),
-      num("carousel", "Seiten automatisch wechseln (s, 0 = aus)", 3600),
-      el(
-        "div",
-        { class: "col-sm-6" },
-        el("label", { class: "form-label small mb-0" }, "Display-Farbe (nur Vorschau)"),
-        el("select", { class: "form-select form-select-sm", onchange: (e) => ((d.color = e.target.value), changed()) }, ...Object.entries(COLORS).map(([k, [n]]) => el("option", { value: k, selected: d.color === k }, n))),
-      ),
-    ),
-    check1("use12h", "12-Stunden-Uhr"),
-    check1("analogClock", "Uhr analog", "am Gerät im Menü einstellen"),
-    check1("headingBold", "Überschriften fett"),
-    check1("inverted", "Kopfzeile nicht hinterlegt", "Anzeige-Modus „invertiert“"),
-    check1("flip", "Display um 180° drehen"),
-    check1("imperial", "Meilen/Fuß statt km/m"),
-    check1("northTop", "Kompass: Norden oben"),
-    check1("longNames", "Lange Knotennamen"),
-    check1("bubbles", "Nachrichten als Sprechblasen"),
-    check1("radar", "Radar statt Richtungsliste"),
-  );
-
-  const replies = field(
-    "Schnellantworten (bis 20, im Nachrichtenfeld per Steuerkreuz)",
-    el(
-      "div",
-      {},
-      ...d.replies.map((r, i) =>
-        el(
-          "div",
-          { class: "input-group input-group-sm mb-1" },
-          el("span", { class: "input-group-text", style: { width: "2.4rem" } }, String(i + 1)),
-          el("input", { class: "form-control", maxlength: 40, value: r, onchange: (e) => ((d.replies[i] = e.target.value.replace(/\|/g, "/")), changed()) }),
-          el("button", { type: "button", class: "btn btn-outline-secondary", title: "entfernen", onclick: () => (d.replies.splice(i, 1), changed(), render()) }, icon("times", "me-0")),
-        ),
-      ),
-    ),
-    d.replies.length < 20 ? el("button", { type: "button", class: "btn btn-sm btn-outline-secondary", onclick: () => (d.replies.push("Neu"), changed(), render()) }, icon("plus"), "Antwort dazu") : null,
-    el("div", { class: "form-text" }, "Zusammen höchstens 200 Zeichen."),
-  );
-
-  ui.cli = el("textarea", { class: "form-control form-control-sm font-monospace", rows: 6, readonly: true });
-  const file = field(
-    "Ergebnis",
-    el("button", { type: "button", class: "btn btn-sm btn-primary me-2 mb-2", onclick: exportDesign }, icon("file-download"), "Design-Datei"),
-    el("button", { type: "button", class: "btn btn-sm btn-outline-secondary me-2 mb-2", onclick: importDesign }, icon("file-upload"), "Importieren"),
-    el("button", { type: "button", class: "btn btn-sm btn-outline-danger mb-2", onclick: () => confirm("Auf Vorgabe zurücksetzen?") && ((d = copy(DEFAULT)), (sel = "home"), changed(), render()) }, icon("undo"), "Zurücksetzen"),
-    el("label", { class: "form-label small mb-0 mt-2" }, "Aufs Gerät übertragen (USB, Meshtastic-Kommandozeile):"),
-    ui.cli,
-    el("button", { type: "button", class: "btn btn-sm btn-outline-secondary mt-2", onclick: () => navigator.clipboard?.writeText(ui.cli.value) }, icon("copy"), "Befehle kopieren"),
-    el("div", { class: "form-text" }, "Der Entwurf bleibt in diesem Browser gespeichert. Übertragen direkt aus dem Designer kommt mit einer späteren Version."),
-  );
-
+  const focus = document.activeElement?.className?.includes?.("tk-newreply");
   root.replaceChildren(
-    el(
-      "div",
-      { class: "row g-3" },
-      el("div", { class: "col-lg-6" }, el("div", { class: "position-sticky", style: { top: "1rem" } }, preview, strip, extra)),
-      el("div", { class: "col-lg-6" }, pages, settings, replies, file),
-    ),
+    el("div", { class: "tk-msg alert py-2", hidden: true, role: "status", "aria-live": "polite" }),
+    deviceCard(),
+    el("div", { class: "row g-3" }, el("div", { class: "col-lg-7" }, pagesCard(), startCard(), barCard(), repliesCard()), el("div", { class: "col-lg-5" }, previewCard())),
   );
-  ui.cli.value = cliText();
-  renderPreview();
+  if (focus) root.querySelector(".tk-newreply")?.focus();
 }
 
-// Meshtastic-CLI: meshtastic --port COMx --set … (eine Zeile, ein Neustart)
-function cliText() {
-  const q = (s) => '"' + String(s).replace(/"/g, "'") + '"';
-  const sets = [
-    ["display.screen_on_secs", d.screenOn],
-    ["display.auto_screen_carousel_secs", d.carousel],
-    ["display.use_12h_clock", d.use12h],
-    ["display.heading_bold", d.headingBold],
-    ["display.displaymode", d.inverted ? "INVERTED" : "DEFAULT"],
-    ["display.flip_screen", d.flip],
-    ["display.units", d.imperial ? "IMPERIAL" : "METRIC"],
-    ["display.compass_north_top", d.northTop],
-    ["display.use_long_node_name", d.longNames],
-    ["display.enable_message_bubbles", d.bubbles],
-    ["display.bearings_view_radar", d.radar],
-  ]
-    .map(([k, v]) => `--set ${k} ${v}`)
-    .join(" ");
-  const lines = [`meshtastic ${sets}`];
-  if (d.longName || d.shortName) lines.push(`meshtastic --set-owner ${q(d.longName || "Kira")} --set-owner-short ${q(d.shortName || "KIRA")}`);
-  lines.push(`meshtastic --set canned_message.enabled true --set-canned-message ${q(d.replies.join("|").slice(0, 200))}`);
-  return lines.join("\n");
-}
-
-function exportDesign() {
-  download(JSON.stringify(d, null, 1), "thinkkira-gat-design.json", "application/json");
-}
-function importDesign() {
-  const inp = el("input", { type: "file", accept: ".json,application/json" });
-  inp.onchange = async () => {
-    try {
-      const s = check(JSON.parse(await inp.files[0].text()));
-      if (!s) throw new Error("keine ThinkKira-GAT-Design-Datei");
-      d = s;
-      sel = "home";
-      changed();
-      render();
-    } catch (e) {
-      alert("Import fehlgeschlagen: " + e.message);
-    }
-  };
-  inp.click();
-}
-
-function start() {
-  root = document.getElementById("tk-gat-designer");
-  if (!root || root.dataset.tkStarted) return;
-  root.dataset.tkStarted = "1";
-  d = load();
+root = document.getElementById("tk-gat-designer");
+if (root) {
+  root.classList.add("tk-designer");
   render();
 }
-if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-else start();
