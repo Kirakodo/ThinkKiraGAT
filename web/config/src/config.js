@@ -201,6 +201,19 @@ function mapForPosition(list) {
   hits.sort((a, b) => rank(a) - rank(b) || (a.bbox[2] - a.bbox[0]) * (a.bbox[3] - a.bbox[1]) - (b.bbox[2] - b.bbox[0]) * (b.bbox[3] - b.bbox[1]));
   return hits[0] ?? null;
 }
+// Kartenauswahl in drei Schritten: Bundesland → Art → Karte (kurze Namen, Details darunter statt in der Liste)
+const MAP_KINDS = [
+  ["region", "Stadt/Gebiet"],
+  ["full", "Alle Wege"],
+  ["grid", "Übersicht"],
+];
+const kindKey = (m) => (m.kind === "full" || m.kind === "region" ? m.kind : "grid");
+const MAP_DETAIL = ["", "nur Hauptstraßen", "Straßen und Feldwege", "alle Wege"];
+function shortTitle(m) {
+  let t = m.title;
+  if (m.kind === "full" && m.group && t.startsWith(m.group + " – ")) t = t.slice(m.group.length + 3);
+  return t.replace(/^Umgebung /, "");
+}
 function mapPicker() {
   loadMapList();
   const room = state.mapInfo?.storage ? state.mapInfo.storage - 4096 : 1020 * 1024;
@@ -208,29 +221,50 @@ function mapPicker() {
   if (!list.length) return el("div", { class: "small text-muted mb-2" }, "Keine passende Karte im Verzeichnis.");
   const here = mapForPosition(list);
   if (!state.mapPick || !list.some((m) => m.name === state.mapPick)) state.mapPick = (here ?? list[0]).name;
-  const sel = el("select", { class: "form-select form-select-sm mb-2", "aria-label": "Karte", onchange: (e) => (state.mapPick = e.target.value) });
-  const kb = (m) => (m.bytes ? " (" + Math.round(m.bytes / 1024) + " KB)" : "");
-  const DETAIL = ["", "nur Hauptstraßen", "Straßen und Feldwege", "alle Wege"];
-  const KIND = { full: ["Alle Wege", 0], region: ["Stadt/Gebiet", 1] };
-  const kindOf = (m) => KIND[m.kind] ?? ["Übersicht", 2];
-  const byLand = new Map();
-  for (const m of list) {
-    const land = m.land ?? "Weitere";
-    if (!byLand.has(land)) byLand.set(land, []);
-    byLand.get(land).push(m);
+  const cur = list.find((m) => m.name === state.mapPick);
+  const landOf = (m) => m.land ?? "Weitere";
+  const lands = [...new Set(list.map(landOf))].sort((x, y) => (x === "Weitere") - (y === "Weitere") || x.localeCompare(y, "de"));
+  const land = state.mapLand && lands.includes(state.mapLand) ? state.mapLand : landOf(cur);
+  const inLand = list.filter((m) => landOf(m) === land);
+  const kinds = MAP_KINDS.filter(([k]) => inLand.some((m) => kindKey(m) === k));
+  const kind = state.mapKind && kinds.some(([k]) => k === state.mapKind) ? state.mapKind : kindKey(cur.land === land || landOf(cur) === land ? cur : inLand[0]);
+  const maps = inLand.filter((m) => kindKey(m) === kind).sort((x, y) => (x.group ?? "").localeCompare(y.group ?? "", "de") || shortTitle(x).localeCompare(shortTitle(y), "de"));
+  const pick = maps.some((m) => m.name === state.mapPick) ? state.mapPick : maps[0]?.name;
+  state.mapPick = pick;
+  const sel = (label, opts, value, onchange) => {
+    const s = el("select", { class: "form-select form-select-sm", "aria-label": label, onchange });
+    for (const o of opts) s.append(o);
+    s.value = value;
+    return el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, label), s);
+  };
+  const landSel = sel("Bundesland", lands.map((l) => el("option", { value: l }, l)), land, (e) => ((state.mapLand = e.target.value), (state.mapKind = null), (state.mapPick = null), render()));
+  const kindBtns = el(
+    "div",
+    { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Art der Karte" },
+    ...kinds.map(([k, t]) => el("button", { type: "button", class: "btn " + (k === kind ? "btn-primary" : "btn-outline-primary"), onclick: () => ((state.mapKind = k), (state.mapPick = null), render()) }, t)),
+  );
+  // „Alle Wege“: Teile je Gebiet als Gruppe
+  const opts = [];
+  let og = null,
+    lastGroup;
+  for (const m of maps) {
+    const o = el("option", { value: m.name }, (here && m.name === here.name ? "📍 " : "") + shortTitle(m));
+    if (kind === "full" && m.group) {
+      if (m.group !== lastGroup) opts.push((og = el("optgroup", { label: m.group })));
+      lastGroup = m.group;
+      og.append(o);
+    } else opts.push(o);
   }
-  const lands = [...byLand.keys()].sort((x, y) => (x === "Weitere") - (y === "Weitere") || x.localeCompare(y, "de"));
-  for (const land of lands) {
-    const g = el("optgroup", { label: land });
-    const ms = byLand.get(land).sort((x, y) => kindOf(x)[1] - kindOf(y)[1] || x.title.localeCompare(y.title, "de"));
-    for (const m of ms) {
-      const detail = m.kind !== "full" && DETAIL[m.level] ? " – " + DETAIL[m.level] : "";
-      g.append(el("option", { value: m.name }, (here && m.name === here.name ? "📍 " : "") + kindOf(m)[0] + ": " + m.title + detail + kb(m)));
-    }
-    sel.append(g);
-  }
-  sel.value = state.mapPick;
-  return el("div", {}, sel, here ? el("div", { class: "small text-muted mb-2" }, "📍 = passt zur aktuellen Position des Geräts") : null);
+  const mapSel = sel("Karte", opts, pick, (e) => ((state.mapPick = e.target.value), render()));
+  const m = maps.find((x) => x.name === pick);
+  const details = m
+    ? el("div", { class: "small text-muted mb-2" }, [m.bytes ? Math.round(m.bytes / 1024) + " KB" : null, MAP_DETAIL[m.level] || null, m.title].filter(Boolean).join(" · "))
+    : null;
+  const toHere =
+    here && here.name !== pick
+      ? el("button", { type: "button", class: "btn btn-link btn-sm p-0 mb-2", onclick: () => ((state.mapLand = landOf(here)), (state.mapKind = kindKey(here)), (state.mapPick = here.name), render()) }, "📍 Karte für meinen Standort: " + shortTitle(here))
+      : null;
+  return el("div", {}, toHere, landSel, kindBtns, mapSel, details);
 }
 async function pickFile(accept) {
   return new Promise((res) => {
