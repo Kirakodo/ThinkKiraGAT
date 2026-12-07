@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.9.0
+# ThinkKiraGAT v0.9.1
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.0 (7.12.2026).** Firmware-Update nur noch über den Loader, kein Update-Modus-Knopf mehr im Konfigurator. Offline-Karte und Track-Speicher sind aus: das GAT562 hat keinen Kartenspeicher-Chip. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
+> **Stand: v0.9.1 (7.12.2026).** Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
 
 ## Funktionen
 
@@ -12,8 +12,8 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **Knoten:** Liste mit Entfernung und Empfang, Knoten öffnen und hinführen
 - **Navi:** Pfeil, Entfernung, Ankunftston. Wegpunkte speichern und löschen, Richtung aus GPS
 - **Routen:** bis 12 Routen mit je 40 Punkten (auf der Webseite geplant), Punkt für Punkt in Luftlinie, am Punkt automatisch weiter
-- **Track:** derzeit nicht verfügbar (kein Kartenspeicher im Gerät)
-- **Karte:** derzeit nicht verfügbar (das GAT562 hat keinen Kartenspeicher-Chip)
+- **Track:** Weg aufzeichnen (alle 10 s, ab 10 m), bis 5 Tracks mit je 1535 Punkten im internen Speicher
+- **Karte:** eigene Position, Wegpunkte, Ziel und laufender Track zum Zoomen und Verschieben (keine Offline-Karte, kein Speicher-Chip)
 - **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte (auch ThinkKiraM5) mit Alarm und „Hinführen“
 - **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
 - **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
@@ -44,7 +44,7 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 | 0.6.x | Design wie ThinkKiraSX, neuer Designer, eigener Bildschirm-Treiber |
 | 0.7.x | Offline-Karte wie ThinkKiraM5, Energieprofil „Automatisch“ |
 | 0.8.x | Seite „Karte & Wegpunkte“, Routen, Tracks |
-| 0.9.x | Update nur über den Loader, Karte/Track-Speicher aus (kein Chip) |
+| 0.9.x | Update nur über den Loader, Tracks im internen Speicher, Aufräumen (keine Offline-Karte: kein Chip) |
 
 ![Tastenbelegung](images/tasten.png)
 
@@ -67,12 +67,12 @@ Das Gerät hat kein WLAN, daher kein Update per WLAN.
 
 Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth.
 
-- **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten, Offline-Karte
+- **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten
 - **Meshtastic-Unterbau:** Name, Kanäle, Funk, GPS, Energie, Module, Sicherung
 
 ## Karte & Wegpunkte
 
-Wie bei ThinkKiraM5, per USB oder Bluetooth: Karte mit Ortssuche, Wegpunkte setzen, Routen planen, Tracks vom Gerät holen und als GPX speichern, eigene Offline-Karte bauen und aufs Gerät laden.
+Wie bei ThinkKiraM5, per USB oder Bluetooth: Karte mit Ortssuche, Wegpunkte setzen, Routen planen, Tracks vom Gerät holen und als GPX speichern.
 
 ## Designer
 

@@ -9,8 +9,6 @@ import leafletCss from "leaflet/dist/leaflet.css?inline";
 import { el } from "./form.js";
 import { KiraLink } from "./live.js";
 import { deviceBar, barButton, showMsg } from "./devicebar.js";
-import { ALL_CATEGORIES, CATEGORIES, MAX_SPAN, buildMap, fetchOsm } from "./mapgen.js";
-import { MapUpload } from "./mapupload.js";
 
 const KEY = "thinkkira-waypoints";
 const MAX_DEVICE = 64; // so viele Wegpunkte speichert das Gerät
@@ -60,12 +58,8 @@ function onDeviceText(text) {
   else if (f[0] === "k" && live.old && f[1] === "end") {
     live.oldVersion = f[2]; // Antwort auf kget: Version der alten Firmware
     msg(oldText(), true);
-  } else if (f[0] === "k") {
-    mapper.onText(text);
-    return;
-  }
+  } else if (f[0] === "k") return;
   else if (f[0] === "R") return onRouteText(f);
-  else if (f[0] === "err" && f[1]?.startsWith("Karte") && off.up) return void mapper.onText(text);
   else if (f[0] === "err" && f[1] === "unbekannter Befehl" && !live.version) {
     // Gerät mit Firmware vor 0.8.0: kennt die Karten-Befehle nicht. Alles Laufende abbrechen, Version über kget erfragen.
     if (!live.old) {
@@ -274,334 +268,6 @@ async function search(q) {
   } catch {
     msg("Die Ortssuche ist gerade nicht erreichbar.", true);
   }
-}
-
-// ---------- Eigene Offline-Karte ----------
-// area: null | { pick: [erste Ecke] } | { box: [s, w, n, e] }; result: { bytes, level, name }
-const off = { area: null, rect: null, m1: null, m2: null, edges: null, corners: [], busy: false, status: "", result: null, data: null, dataBox: null, dataCats: [], cats: loadCats() };
-// Gewählte Inhalte der eigenen Karte (Standard: alles)
-function loadCats() {
-  try {
-    const c = JSON.parse(localStorage.getItem("tk-map-cats") || "null");
-    if (Array.isArray(c) && c.length) return c.filter((k) => ALL_CATEGORIES.includes(k));
-  } catch {}
-  return [...ALL_CATEGORIES];
-}
-const sameBox = (a, b) => !!a && !!b && a.every((v, i) => v === b[i]);
-// Haken geändert: liegen die Daten schon vor (gleiches Gebiet, keine neue Art), sofort neu bauen und die Größe zeigen
-async function setCat(key, on) {
-  off.cats = on ? [...new Set([...off.cats, key])] : off.cats.filter((k) => k !== key);
-  localStorage.setItem("tk-map-cats", JSON.stringify(off.cats));
-  const box = off.area?.box;
-  if (off.data && sameBox(box, off.dataBox) && off.cats.every((k) => off.dataCats.includes(k)) && off.cats.length) {
-    off.busy = true;
-    renderSide();
-    off.result = { ...off.result, ...(await buildMap(off.data, box, 700, off.cats, () => {})) };
-    off.busy = false;
-  } else if (off.result) off.result = { ...off.result, stale: true };
-  renderSide();
-}
-const KM = (box) => [(box[2] - box[0]) * 111.1, (box[3] - box[1]) * 111.3 * Math.cos((((box[0] + box[2]) / 2) * Math.PI) / 180)];
-const tooBig = (box) => box[2] - box[0] > MAX_SPAN.lat + 1e-3 || box[3] - box[1] > MAX_SPAN.lon + 1e-3;
-
-// Ecke als nummerierter, verschiebbarer Punkt
-const cornerIcon = (n) =>
-  L.divIcon({
-    className: "",
-    html: `<div style="width:26px;height:26px;border-radius:50%;background:#198754;color:#fff;font-weight:bold;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 0 3px #000;cursor:move">${n}</div>`,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13],
-  });
-
-// Rechteck aus den Ecken neu zeichnen; beim Ziehen bleibt das Gebiet höchstens so groß wie erlaubt
-function drawArea() {
-  const [c1, c2] = off.corners;
-  if (!c1) return;
-  if (!off.m1) {
-    off.m1 = L.marker(c1, { icon: cornerIcon(1), draggable: true, title: "Ecke 1 – ziehen zum Verschieben" }).addTo(map);
-    off.m1.on("drag", () => dragCorner(0));
-    off.m1.on("dragend", () => setArea());
-  }
-  off.m1.setLatLng(c1);
-  if (!c2) return;
-  if (!off.m2) {
-    off.m2 = L.marker(c2, { icon: cornerIcon(2), draggable: true, title: "Ecke 2 – ziehen zum Verschieben" }).addTo(map);
-    off.m2.on("drag", () => dragCorner(1));
-    off.m2.on("dragend", () => setArea());
-  }
-  off.m2.setLatLng(c2);
-  const box = boxOf();
-  const style = { color: tooBig(box) ? "#dc3545" : "#198754", weight: 3, fillOpacity: 0.08, interactive: false };
-  if (off.rect) off.rect.setBounds([[box[0], box[1]], [box[2], box[3]]]).setStyle(style);
-  else off.rect = L.rectangle([[box[0], box[1]], [box[2], box[3]]], style).addTo(map);
-  // Griffe in der Mitte jeder Seite: Grenze einzeln verschieben
-  const mid = { n: [box[2], (box[1] + box[3]) / 2], s: [box[0], (box[1] + box[3]) / 2], w: [(box[0] + box[2]) / 2, box[1]], e: [(box[0] + box[2]) / 2, box[3]] };
-  if (!off.edges) {
-    off.edges = {};
-    for (const k of Object.keys(mid)) {
-      const ns = k === "n" || k === "s";
-      const m = L.marker(mid[k], {
-        icon: L.divIcon({ className: "", html: `<div style="width:${ns ? 30 : 12}px;height:${ns ? 12 : 30}px;border-radius:4px;background:#fff;border:2px solid #198754;box-shadow:0 0 3px #000;cursor:${ns ? "ns" : "ew"}-resize"></div>`, iconSize: ns ? [30, 12] : [12, 30], iconAnchor: ns ? [15, 6] : [6, 15] }),
-        draggable: true,
-        title: "Grenze verschieben",
-      }).addTo(map);
-      m.on("drag", () => dragEdge(k));
-      m.on("dragend", () => setArea());
-      off.edges[k] = m;
-    }
-  } else for (const k of Object.keys(mid)) off.edges[k].setLatLng(mid[k]);
-}
-
-// eine Seite verschieben: mindestens etwa 500 m, höchstens bis zur erlaubten Größe
-function dragEdge(k) {
-  const p = off.edges[k].getLatLng();
-  const [s, w, n, e] = boxOf();
-  const MIN = 0.005;
-  const set = (isLat, oldV, v) => {
-    for (const c of off.corners) {
-      if (isLat && c.lat === oldV) c.lat = v;
-      if (!isLat && c.lng === oldV) c.lng = v;
-    }
-  };
-  if (k === "n") set(true, n, Math.min(s + MAX_SPAN.lat, Math.max(s + MIN, p.lat)));
-  if (k === "s") set(true, s, Math.max(n - MAX_SPAN.lat, Math.min(n - MIN, p.lat)));
-  if (k === "e") set(false, e, Math.min(w + MAX_SPAN.lon, Math.max(w + MIN, p.lng)));
-  if (k === "w") set(false, w, Math.max(e - MAX_SPAN.lon, Math.min(e - MIN, p.lng)));
-  off.corners = off.corners.map((c) => L.latLng(c.lat, c.lng));
-  off.result = null;
-  drawArea();
-  const info = root.querySelector(".tk-area-info");
-  if (info) info.textContent = areaText(boxOf());
-}
-
-const boxOf = () => {
-  const [a, b] = off.corners;
-  return [Math.min(a.lat, b.lat), Math.min(a.lng, b.lng), Math.max(a.lat, b.lat), Math.max(a.lng, b.lng)];
-};
-
-function dragCorner(i) {
-  const m = i ? off.m2 : off.m1;
-  let p = m.getLatLng();
-  const other = off.corners[1 - i];
-  if (other) {
-    // nicht größer als erlaubt: die gezogene Ecke bleibt am Rand stehen
-    const lat = Math.max(other.lat - MAX_SPAN.lat, Math.min(other.lat + MAX_SPAN.lat, p.lat));
-    const lng = Math.max(other.lng - MAX_SPAN.lon, Math.min(other.lng + MAX_SPAN.lon, p.lng));
-    if (lat !== p.lat || lng !== p.lng) {
-      p = L.latLng(lat, lng);
-      m.setLatLng(p);
-    }
-  }
-  off.corners[i] = p;
-  off.result = null;
-  drawArea();
-  const info = root.querySelector(".tk-area-info");
-  if (info && off.corners[1]) info.textContent = areaText(boxOf());
-}
-
-function clearArea() {
-  off.m1?.remove();
-  off.m2?.remove();
-  off.rect?.remove();
-  Object.values(off.edges ?? {}).forEach((m) => m.remove());
-  off.m1 = off.m2 = off.rect = off.edges = null;
-  off.corners = [];
-  off.area = null;
-  off.result = null;
-}
-
-function setArea(box) {
-  if (box) {
-    clearArea();
-    off.corners = [L.latLng(box[0], box[1]), L.latLng(box[2], box[3])];
-  }
-  if (off.corners.length === 2) {
-    off.area = { box: boxOf().map((x) => +x.toFixed(4)) };
-    drawArea();
-  }
-  off.result = null;
-  renderSide();
-}
-
-function areaClick(ll) {
-  if (!off.area?.pick) return false;
-  if (!off.corners.length) {
-    off.corners = [ll];
-    drawArea();
-    msg("Ecke 1 ist gesetzt. Jetzt die gegenüberliegende Ecke 2 anklicken.");
-    return true;
-  }
-  let p = ll;
-  const a = off.corners[0];
-  p = L.latLng(Math.max(a.lat - MAX_SPAN.lat, Math.min(a.lat + MAX_SPAN.lat, p.lat)), Math.max(a.lng - MAX_SPAN.lon, Math.min(a.lng + MAX_SPAN.lon, p.lng)));
-  off.corners[1] = p;
-  if (p.lat !== ll.lat || p.lng !== ll.lng) msg("Das Gebiet wurde auf die erlaubte Größe begrenzt.");
-  else msg("Ecke 2 ist gesetzt. Die Ecken lassen sich noch verschieben.");
-  setArea();
-  return true;
-}
-
-const areaText = (box) => {
-  const [h, w] = KM(box);
-  return `Gebiet: ${w.toFixed(0)} × ${h.toFixed(0)} km` + (tooBig(box) ? " – zu groß, höchstens etwa 80 × 90 km. Ecken oder Seiten zusammenschieben." : ". Ecken (1, 2) und Seiten lassen sich verschieben, bis die Höchstgröße erreicht ist.");
-};
-
-async function makeOffline() {
-  const box = off.area?.box;
-  if (!box) return;
-  if (tooBig(box)) return msg("Das Gebiet ist zu groß. Bitte höchstens etwa 80 × 90 km wählen.", true);
-  const [hk, wk] = KM(box);
-  if (hk * wk > 40 * 40 && off.cats.some((k) => k === "res" || k === "track" || k === "path"))
-    return msg(`Mit Wohnstraßen, Feld- oder Wanderwegen passt höchstens etwa 15 × 15 km (gewählt: ${wk.toFixed(0)} × ${hk.toFixed(0)} km). Gebiet verkleinern oder diese Haken entfernen.`, true);
-  off.busy = true;
-  off.result = null;
-  const status = (t) => {
-    off.status = t;
-    renderSide();
-  };
-  try {
-    const data = await fetchOsm(box, status, off.cats);
-    off.data = data;
-    off.dataBox = [...box];
-    off.dataCats = [...off.cats];
-    const r = await buildMap(data, box, 700, off.cats, status);
-    const rank = { city: 0, town: 1, village: 2 };
-    const place = data.elements
-      .filter((x) => x.type === "node" && rank[x.tags?.place] !== undefined && x.tags.name && x.lat >= box[0] && x.lat <= box[2] && x.lon >= box[1] && x.lon <= box[3])
-      .sort((a, b) => rank[a.tags.place] - rank[b.tags.place] || (+b.tags.population || 0) - (+a.tags.population || 0))[0];
-    const slug = (place?.tags.name ?? "gebiet").toLowerCase().replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    off.result = { ...r, name: `karte-${slug || "gebiet"}.tkm`, place: place?.tags.name };
-    off.status = "";
-  } catch (e) {
-    off.status = "";
-    msg(e.message ?? String(e), true);
-  }
-  off.busy = false;
-  renderSide();
-}
-
-// Gebaute Karte direkt aufs Gerät (wie im Konfigurator, gleiche Übertragung)
-const mapper = new MapUpload(() => link.device, () => link.myNode);
-async function offlineToDevice() {
-  const r = off.result;
-  if (!r || !r.fits || r.stale || !link.connected) return;
-  if (!versionAtLeast(live.version, "0.4.1")) return msg("Für Karten bitte zuerst im Loader die neueste ThinkKiraGAT installieren.", true);
-  if (!confirm(`Karte „${r.place ?? r.name}“ (${Math.round(r.bytes.length / 1024)} KB) aufs Gerät laden? Eine vorhandene Offline-Karte wird ersetzt. Dauert per USB einige Minuten.`)) return;
-  off.up = { sent: 0, total: r.bytes.length, cancel: false };
-  renderSide();
-  try {
-    await mapper.upload(r.bytes, {
-      label: r.name,
-      cancelled: () => off.up?.cancel,
-      onProgress: (sent) => {
-        off.up.sent = sent;
-        renderSide();
-      },
-    });
-    msg(`Karte aufs Gerät geladen (${Math.round(r.bytes.length / 1024)} KB). Am Gerät: Seite „Karte“.`);
-  } catch (e) {
-    msg("Karte: " + (e.message ?? e), true);
-  } finally {
-    off.up = null;
-    renderSide();
-  }
-}
-
-function saveOffline() {
-  const r = off.result;
-  const a = el("a", { href: URL.createObjectURL(new Blob([r.bytes], { type: "application/octet-stream" })), download: r.name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-}
-
-function offlineBox() {
-  const box = off.area?.box;
-  const picking = !!off.area?.pick;
-  const kb = (r) => Math.round(r.bytes.length / 1024);
-  const cats = el(
-    "div",
-    { class: "mt-2" },
-    el("div", { class: "small fw-semibold mb-1" }, "Inhalt der Karte"),
-    ...CATEGORIES.map((c) =>
-      el(
-        "div",
-        { class: "form-check form-check-sm small mb-0" },
-        el("input", { class: "form-check-input", type: "checkbox", id: "tk-cat-" + c.key, checked: off.cats.includes(c.key) ? "" : null, disabled: off.busy ? "" : null, onchange: (e) => setCat(c.key, e.target.checked) }),
-        el("label", { class: "form-check-label", for: "tk-cat-" + c.key }, c.label),
-      ),
-    ),
-    el("div", { class: "form-text" }, "Mit allen Wegen passen etwa 15 × 15 km auf das Gerät, in Städten weniger. Weniger Haken = größeres Gebiet möglich."),
-  );
-  const info = box
-    ? el("div", { class: "small tk-area-info " + (tooBig(box) ? "text-danger" : "text-muted") }, areaText(box))
-    : picking
-      ? el("div", { class: "small text-warning-emphasis" }, off.corners.length ? "Ecke 1 ist gesetzt (grüne 1). Jetzt Ecke 2 anklicken." : "Erste Ecke auf der Karte anklicken.")
-      : null;
-  return card(
-    "offline",
-    "fa-map",
-    "Eigene Offline-Karte erstellen",
-    null,
-    el("div", { class: "form-text" }, "Gebiet wählen, Karte bauen lassen (höchstens 700 KB), dann direkt aufs Gerät laden oder als Datei speichern."),
-    el(
-      "div",
-      {},
-      button(picking ? "Abbrechen" : box ? "Neu wählen" : "Gebiet auf der Karte wählen", picking ? "fa-times" : "fa-vector-square", picking ? "warning" : "outline-primary", () => {
-        clearArea();
-        if (!picking) {
-          off.area = { pick: [] };
-          msg("Erste Ecke des Gebiets auf der Karte anklicken.");
-        }
-        renderSide();
-      }, off.busy),
-      button("Sichtbaren Ausschnitt nehmen", "fa-crop", "outline-primary", () => {
-        const b = map.getBounds(), c = b.getCenter();
-        // zu groß: auf die Höchstgröße um die Mitte verkleinern
-        const hl = Math.min(MAX_SPAN.lat, b.getNorth() - b.getSouth()) / 2, hw = Math.min(MAX_SPAN.lon, b.getEast() - b.getWest()) / 2;
-        setArea([c.lat - hl, c.lng - hw, c.lat + hl, c.lng + hw]);
-        if (hl * 2 >= MAX_SPAN.lat || hw * 2 >= MAX_SPAN.lon) msg("Der Ausschnitt war zu groß und wurde auf die Höchstgröße verkleinert. Ecken und Seiten lassen sich verschieben.");
-      }, off.busy),
-    ),
-    info,
-    cats,
-    box ? button("Gebiet entfernen", "fa-eraser", "outline-secondary", () => (clearArea(), renderSide()), off.busy) : null,
-    box ? button(off.busy ? "Wird gebaut …" : "Karte bauen", "fa-cogs", "primary", makeOffline, off.busy || tooBig(box)) : null,
-    off.status ? el("div", { class: "small mt-2" }, el("i", { class: "fas fa-spinner fa-spin me-1" }), off.status) : null,
-    off.result
-      ? el(
-          "div",
-          { class: "mt-2" },
-          el(
-            "div",
-            { class: "small " + (off.result.fits && !off.result.stale ? "" : "text-danger") },
-            off.result.stale
-              ? "Inhalt geändert – bitte „Karte bauen“ drücken."
-              : off.result.fits
-                ? `Fertig: ${off.result.place ? off.result.place + ", " : ""}${kb(off.result)} KB von höchstens 700 KB` + (off.result.tol > 6 ? ` (Linien um ${off.result.tol} m vereinfacht)` : "") + "."
-                : `Zu groß: ${kb(off.result)} KB, höchstens 700 KB passen. Gebiet verkleinern oder Haken entfernen.`,
-          ),
-          !off.result.fits || off.result.stale
-            ? null
-            :
-          off.up
-            ? el(
-                "div",
-                {},
-                el("div", { class: "small mt-2" }, `Übertrage … ${Math.round(off.up.sent / 1024)} von ${Math.round(off.up.total / 1024)} KB`),
-                el("div", { class: "progress my-1", role: "progressbar", "aria-label": "Fortschritt" }, el("div", { class: "progress-bar", style: `width:${Math.round((100 * off.up.sent) / off.up.total)}%` })),
-                button("Abbrechen", "fa-times", "outline-danger", () => (off.up.cancel = true)),
-              )
-            : link.connected
-              ? button("Ins Gerät laden", "fa-upload", "primary", offlineToDevice)
-              : el("div", { class: "form-text" }, "Zum Laden ins Gerät oben das Gerät verbinden."),
-          off.up || !off.result.fits || off.result.stale ? null : button("Als Datei speichern (.tkm)", "fa-save", "outline-secondary", saveOffline),
-        )
-      : null,
-    link.connected ? devRow(button("Im Gerät löschen", "fa-trash", "outline-danger", mapDeleteDevice, !!off.up)) : null,
-    el("div", { class: "form-text" }, "Kartendaten © OpenStreetMap-Mitwirkende (ODbL)."),
-  );
 }
 
 // ---------- Track (aufgezeichneter Weg) ----------
@@ -1351,7 +1017,7 @@ function routeBox() {
 
 // ---------- Oberfläche ----------
 // Aufklappbare Bereiche: beim Öffnen der Seite alle zugeklappt; was aufgeklappt wird, gilt bis zum Neuladen
-const folded = new Set(["wps", "route", "track", "offline"]);
+const folded = new Set(["wps", "route", "track"]);
 function card(id, ic, title, badge, ...body) {
   const closed = folded.has(id);
   const head = el(
@@ -1417,11 +1083,6 @@ function routesFromDevice() {
 function routesDeleteDevice() {
   if (!confirm("Alle Routen IM GERÄT löschen? Hier im Browser bleiben sie erhalten.")) return;
   link.send(multiRoutes() ? "rtd|" : "rtd");
-}
-function mapDeleteDevice() {
-  if (!confirm("Die Offline-Karte IM GERÄT löschen?")) return;
-  link.send("mapx");
-  msg("Offline-Karte im Gerät gelöscht.");
 }
 
 // Alles vom Gerät holen: Wegpunkte, Routen (ab 0.7.7), Track
@@ -1491,7 +1152,7 @@ function deviceBar_() {
     },
     disconnect: () => link.disconnect(),
     onError: (t) => msg(t, true),
-    hint: "Optional: Gerät per USB oder Bluetooth verbinden, um Wegpunkte, Routen, Tracks und die Offline-Karte auszutauschen.",
+    hint: "Optional: Gerät per USB oder Bluetooth verbinden, um Wegpunkte, Routen und Tracks auszutauschen.",
     panel: live.old ? [oldBox()] : [
       barButton(trackBuf !== null || live.wpImport ? "Wird gelesen …" : "Alles vom Gerät holen", "fa-download", "outline-primary", downloadAll, busy, "Wegpunkte, Routen und Track vom Gerät holen"),
       barButton(live.uploading || routeBusy ? "Lädt …" : "Alles ins Gerät laden", "fa-upload", "primary", uploadAll, busy || (!wps.length && !routes.some((r) => r.pts.length)), "Wegpunkte und Routen aufs Gerät laden"),
@@ -1587,16 +1248,14 @@ function renderSide() {
     ),
     routeBox(),
     trackBox(),
-    offlineBox(),
   );
   const lg = side.querySelector(".list-group");
   if (lg) lg.scrollTop = keep;
   updateAim();
 }
 
-// Klick auf die Karte bzw. „Punkt hier setzen“ (Fadenkreuz): Kartengebiet, Routenpunkt oder Wegpunkt
+// Klick auf die Karte bzw. „Punkt hier setzen“ (Fadenkreuz): Routenpunkt oder Wegpunkt
 function mapAction(ll) {
-  if (areaClick(ll)) return;
   if (routeClick(ll)) return;
   const w = { id: newId(), name: nextName(), lat: +ll.lat.toFixed(7), lon: +ll.lng.toFixed(7) };
   wps.push(w);
@@ -1605,7 +1264,6 @@ function mapAction(ll) {
 }
 // Fadenkreuz in der Kartenmitte (für Touch und genaues Setzen), sichtbar beim Planen und beim Gebiet wählen
 function aimText() {
-  if (off.area?.pick) return off.corners.length ? "Ecke 2 hier setzen" : "Ecke 1 hier setzen";
   if (routePlan) return "Routenpunkt hier setzen";
   return null;
 }

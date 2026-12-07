@@ -5,7 +5,7 @@
 #include "KiraShell.h"
 #include "GPSStatus.h"
 #include "KiraMessages.h"
-#include "KiraMap.h"
+#include "KiraTrack.h"
 #include "KiraNav.h"
 #include "KiraPower.h"
 #include "modules/PositionModule.h"
@@ -135,7 +135,7 @@ class Shell : private concurrency::OSThread
     enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_MAP, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
     enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
-                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_MAP_INFO, M_ROUTE_GO };
+                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_ROUTE_GO };
 
     KiraOled *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -145,7 +145,7 @@ class Shell : private concurrency::OSThread
     View view = V_PAGE;
     int sel[P_COUNT] = {0};
     // Karte
-    uint8_t mapZoom = MAP_ZOOM_DEFAULT, shownMapRev = 0;
+    uint8_t mapZoom = MAP_ZOOM_DEFAULT;
     bool mapFree = false, mapPan = false, mapCourseUp = false;
     int32_t mapLat = 0, mapLon = 0, followLat = 0, followLon = 0;
     int scroll = 0;
@@ -634,7 +634,7 @@ class Shell : private concurrency::OSThread
     }
     void drawMsg() { view = V_PAGE; }
 
-    // ---------- Karte (wie ThinkKiraM5, Offline-Karte aus dem Kartenspeicher) ----------
+    // ---------- Karte: Position, Wegpunkte, Ziel und laufender Track (ohne Kartenhintergrund, kein Speicher-Chip) ----------
     // Kartenmitte: frei verschoben, sonst eigene Position, sonst Mitte der Karte
     bool mapCenter(int32_t &lat, int32_t &lon)
     {
@@ -652,12 +652,7 @@ class Shell : private concurrency::OSThread
             lon = followLon;
             return true;
         }
-        KiraMapFile &mf = mapFile();
-        if (!mf.available())
-            return false;
-        lat = mf.header().latMin / 2 + mf.header().latMax / 2;
-        lon = mf.header().lonMin / 2 + mf.header().lonMax / 2;
-        return true;
+        return false;
     }
     void mapCenterHere()
     {
@@ -673,22 +668,9 @@ class Shell : private concurrency::OSThread
     }
     void drawMap()
     {
-        KiraMapFile &mf = mapFile();
         const int top = 13, cx = 64, cy = top + (64 - top) / 2;
         const float scale = MAP_SCALES[mapZoom];
         char b[48];
-        if (!mf.available()) {
-            statusBar(L("Karte", "Map"));
-            if (!mf.storageBytes()) {
-                strFit(0, 16, L("Kein Kartenspeicher", "No map storage"), 128);
-                strFit(0, 28, L("im Gerät gefunden.", "found in device."), 128);
-            } else {
-                strFit(0, 16, L("Keine Offline-Karte.", "No offline map."), 128);
-                strFit(0, 28, L("Laden: Konfigurator", "Load: configurator"), 128);
-                strFit(0, 40, L("→ ThinkKira → Karte", "→ ThinkKira → Map"), 128);
-            }
-            return;
-        }
         int32_t cLat, cLon;
         bool have = mapCenter(cLat, cLon);
         const NavInfo &ni = navInfo();
@@ -705,79 +687,10 @@ class Shell : private concurrency::OSThread
             y = cy - (int16_t)ry;
         };
         disp->setFont(ArialMT_Plain_10);
-        if (have) {
-            mf.hold();
-            const MapHeader &h = mf.header();
-            const float tileLat = 0.01f, tileLon = 0.015f;
-            float radius = scale * 80; // Meter bis zur Bildschirmecke (mit Rand)
-            float dLat = radius / 110540.0f, dLon = radius / (111320.0f * cosLat);
-            float la = cLat * 1e-7f, lo = cLon * 1e-7f;
-            int tx0 = (int)floorf((lo - dLon - h.lonMin * 1e-7f) / tileLon), tx1 = (int)floorf((lo + dLon - h.lonMin * 1e-7f) / tileLon);
-            int ty0 = (int)floorf((la - dLat - h.latMin * 1e-7f) / tileLat), ty1 = (int)floorf((la + dLat - h.latMin * 1e-7f) / tileLat);
-            std::vector<uint8_t> t;
-            struct Label {
-                int16_t x, y;
-                std::string s;
-            };
-            std::vector<Label> labels;
-            for (int ty = std::max(0, ty0); ty <= std::min((int)h.ny - 1, ty1); ty++)
-                for (int tx = std::max(0, tx0); tx <= std::min((int)h.nx - 1, tx1); tx++) {
-                    if (!mf.readTile(tx, ty, t))
-                        continue;
-                    double oLat = h.latMin * 1e-7 + ty * (double)tileLat, oLon = h.lonMin * 1e-7 + tx * (double)tileLon;
-                    size_t p = 0;
-                    while (p + 3 <= t.size()) {
-                        uint8_t type = t[p];
-                        uint16_t n = t[p + 1] | (t[p + 2] << 8);
-                        p += 3;
-                        if (p + 4u * n > t.size())
-                            break;
-                        // je Zoomstufe nur passende Objekte (wie ThinkKiraM5)
-                        bool show = !((mapZoom >= MAP_ZOOM_DEFAULT + 1 && (type == MT_PATH || type == MT_POI)) ||
-                                      (mapZoom >= MAP_ZOOM_DEFAULT + 2 && (type == MT_TRACK || type == MT_SUBURB || type == MT_VILLAGE)));
-                        int32_t qa = 0, qo = 0;
-                        int16_t px = 0, py = 0;
-                        for (uint16_t i = 0; i < n; i++, p += 4) {
-                            qa += (int16_t)(t[p] | (t[p + 1] << 8));
-                            qo += (int16_t)(t[p + 2] | (t[p + 3] << 8));
-                            int16_t x, y;
-                            toScreen(oLat + qa * 1e-5, oLon + qo * 1e-5, x, y);
-                            if (i && show) {
-                                if (type == MT_RAIL || type == MT_TRACK || type == MT_PATH)
-                                    disp->drawLine(px, py, (px + x) / 2, (py + y) / 2); // gestrichelt
-                                else {
-                                    disp->drawLine(px, py, x, y);
-                                    if (type == MT_MAJOR || type == MT_WATERWAY)
-                                        disp->drawLine(px + 1, py, x + 1, y);
-                                }
-                            }
-                            px = x;
-                            py = y;
-                        }
-                        if (type >= MT_CITY) { // Name
-                            if (p >= t.size())
-                                break;
-                            uint8_t len = t[p++];
-                            if (p + len > t.size())
-                                break;
-                            if (show && px > 0 && px < 128 && py > top && py < 64 && type != MT_POI)
-                                labels.push_back({px, py, std::string((const char *)&t[p], len)});
-                            p += len;
-                        }
-                    }
-                }
-            mf.release();
-            // Namen zuletzt, mit schwarzem Hintergrund (sonst unlesbar über den Linien)
-            disp->setTextAlignment(TEXT_ALIGN_CENTER);
-            for (auto &l : labels) {
-                String s(l.s.c_str());
-                int w = disp->getStringWidth(s);
-                disp->setColor(BLACK);
-                disp->fillRect(l.x - w / 2 - 1, l.y - 6, w + 2, 12);
-                disp->setColor(WHITE);
-                disp->drawString(l.x, l.y - 7, s);
-            }
-            disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        if (!have) {
+            strFit(0, 24, L("Noch keine Position.", "No position yet."), 128);
+            strFit(0, 36, L("GPS wird gesucht …", "Searching GPS …"), 128);
+        } else {
             // Wegpunkte und Linie zum Ziel
             for (const auto &w : waypointStore.getWaypoints()) {
                 int16_t x, y;
@@ -788,6 +701,21 @@ class Shell : private concurrency::OSThread
                     disp->setColor(WHITE);
                     disp->drawRect(x - 2, y - 2, 5, 5);
                     disp->setPixel(x, y);
+                }
+            }
+            // laufender Track als Linie
+            if (runningTrack() >= 0) {
+                uint32_t n = runningTrackPoints();
+                int32_t la, lo;
+                uint32_t tm;
+                int16_t px = 0, py = 0;
+                for (uint32_t i = 0; i < n && trackRead((uint16_t)runningTrack(), i, la, lo, tm); i++) {
+                    int16_t x, y;
+                    toScreen(la * 1e-7, lo * 1e-7, x, y);
+                    if (i)
+                        disp->drawLine(px, py, x, y);
+                    px = x;
+                    py = y;
                 }
             }
             const Target &tg = navTarget();
@@ -846,35 +774,8 @@ class Shell : private concurrency::OSThread
                                                    : L("Ausrichtung: Norden oben", "Orientation: north up"),
                                        std::string(L("Karte folgt: ", "Map follows: ")) +
                                            (settings().lang ? FOLLOW_EN : FOLLOW_DE)[settings().mapFollow % 3],
-                                       L("Wegpunkt in Kartenmitte", "Waypoint at center"), L("Hierhin navigieren", "Navigate here"),
-                                       L("Karten-Info", "Map info"), backItem()};
+                                       L("Wegpunkt in Kartenmitte", "Waypoint at center"), L("Hierhin navigieren", "Navigate here"), backItem()};
         openMenu(M_MAP, L("Karte", "Map"), it, V_PAGE);
-    }
-    void openMapInfo()
-    {
-        KiraMapFile &mf = mapFile();
-        char b[48];
-        std::vector<std::string> l;
-        if (!mf.storageBytes())
-            l.push_back(L("Kein Kartenspeicher", "No map storage"));
-        else {
-            snprintf(b, sizeof(b), "%s %u KB", L("Speicher", "Storage"), (unsigned)(mf.storageBytes() / 1024));
-            l.push_back(b);
-        }
-        if (!mf.available())
-            l.push_back(L("Keine Karte im Gerät", "No map in device"));
-        else {
-            const MapHeader &h = mf.header();
-            snprintf(b, sizeof(b), "%u KB, %s %u", (unsigned)(mf.fileSize() / 1024), L("Stufe", "level"), (unsigned)h.level);
-            l.push_back(b);
-            snprintf(b, sizeof(b), "%.2f–%.2f N", h.latMin * 1e-7, h.latMax * 1e-7);
-            l.push_back(b);
-            snprintf(b, sizeof(b), "%.2f–%.2f %s", h.lonMin * 1e-7, h.lonMax * 1e-7, L("O", "E"));
-            l.push_back(b);
-            l.push_back("© OpenStreetMap");
-        }
-        l.push_back(backItem());
-        openMenu(M_MAP_INFO, L("Karten-Info", "Map info"), l, V_PAGE);
     }
     void mapMenuSelect(int i)
     {
@@ -928,9 +829,6 @@ class Shell : private concurrency::OSThread
             }
             break;
         }
-        case 8:
-            openMapInfo();
-            break;
         default:
             break;
         }
@@ -1365,10 +1263,6 @@ class Shell : private concurrency::OSThread
             return;
         case M_MAP:
             mapMenuSelect(i);
-            return;
-        case M_MAP_INFO:
-            openMapMenu();
-            menuSel = 8;
             return;
         case M_NAV: {
             uint8_t a = i < (int)navActs.size() ? navActs[i] : NA_BACK;
@@ -1835,7 +1729,7 @@ class Shell : private concurrency::OSThread
             else if (down || (next && menuId == M_REPLY))
                 menuSel = (menuSel + 1) % (int)menuItems.size();
             else if (back || prev)
-                view = menuId == M_MAP_INFO ? (openMapMenu(), V_MENU) : (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER || menuId == M_PROFILE ||
+                view = (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER || menuId == M_PROFILE ||
                         menuId == M_SOSKEY || menuId == M_ALARM)
                            ? (openSettings(), V_MENU)
                                                                                                           : menuBack;
@@ -1859,7 +1753,7 @@ class Shell : private concurrency::OSThread
         }
 
         // Karte: hoch/runter = zoomen, Mitte = Menü; beim Verschieben bewegen die Pfeile die Karte, DEL = fertig
-        if (page == P_MAP && mapFile().available()) {
+        if (page == P_MAP) {
             if (mapPan) {
                 int dy = ev == INPUT_BROKER_UP ? 1 : ev == INPUT_BROKER_DOWN ? -1 : 0;
                 int dx = ev == INPUT_BROKER_RIGHT ? 1 : ev == INPUT_BROKER_LEFT ? -1 : 0;
@@ -1925,10 +1819,7 @@ class Shell : private concurrency::OSThread
                 menuId = M_REPLY;
                 openSettings();
             } else if (page == P_MAP) {
-                if (mapFile().available())
-                    openMapMenu();
-                else
-                    openMapInfo();
+                openMapMenu();
             }
         }
         if (page == P_MSGS && kiraMessages)
@@ -1979,11 +1870,7 @@ class Shell : private concurrency::OSThread
         }
         if (page == P_NAV && view == V_PAGE && on)
             navFastFor(60000); // GPS schnell, solange die Navi-Seite offen ist
-        // Karte: neue Karte sofort zeigen; GPS schnell bis 5 min nach der letzten Taste; „am Rand“ neu ausrichten
-        if (mapFile().rev != shownMapRev) {
-            shownMapRev = mapFile().rev;
-            dirty = true;
-        }
+        // Karte: GPS schnell bis 5 min nach der letzten Taste; „am Rand“ neu ausrichten
         if (page == P_MAP && view == V_PAGE && on) {
             if (now - lastInput < 5 * 60 * 1000UL)
                 navFastFor(20000);

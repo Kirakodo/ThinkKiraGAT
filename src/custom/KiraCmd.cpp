@@ -2,19 +2,18 @@
 // Nur vom angeschlossenen Client (nicht über Funk). Antworten gehen als Text auf Port 287 zurück:
 //   "kget"            -> "k|schluessel=wert" je Einstellung, dann "k|end|<version>"
 //   "kset|schluessel=wert" -> "k|ok|schluessel" oder "err|…"; Funkmodus/Energie mit Bluetooth-Wechsel: Neustart
-//   Offline-Karte wie ThinkKiraM5: mapb|bytes -> k|ready · mapd|offset|base64 -> k|a|bytes · mapq -> k|a|bytes|erwartet|läuft
+//   Offline-Karte: gibt es nicht (kein Speicher-Chip), map*-Befehle melden „keine Karte“
 //   Karte & Wegpunkte (Web-Seite wie ThinkKiraM5): get -> m|funk|version · hb -> hb · pos -> P|lat|lon|fix|sats|zeit
 //   wpl -> p|i|name|lat|lon|zeit … p|end|anzahl|0|ziel|kartefolgt · wpa|name|lat|lon · wpq|… (ohne Antwort) · wpr|i|name
 //   · wpd|i · wpx · wpg|i (als Ziel) · wps|i (nur Liste)
 //   Routen: rtb|Name · rta|name|lat|lon · rte -> R|ok|punkte|routen · rtl -> R|#|Name, R|name|lat|lon …, R|end|routen|aktiv|punkt
 //   · rtd|Name ("" = alle) · rts|nr|ab (Route starten, ab 0) · Tracks: trk[|id] -> t|stück … t|end|punkte · tls -> tk|id|start|punkte|läuft … tk|end
 //   · trc[|id] (löschen) · tron / troff (Aufzeichnung) · mapfollow|n · arrive|m
-//   · mape -> k|ok|bytes · mapx -> k|none · mapi -> k|info|bytes|stufe|latMin|lonMin|latMax|lonMax|speicher oder k|none|speicher
 // SPDX-License-Identifier: GPL-3.0-only
 #include "configuration.h"
 #if defined(THINKKIRA_GAT) && !HAS_SCREEN
 #include "GPSStatus.h"
-#include "KiraMap.h"
+#include "KiraTrack.h"
 #include "KiraNav.h"
 #include "WaypointStore.h"
 #include "mesh/generated/meshtastic/mesh.pb.h"
@@ -223,48 +222,13 @@ class KiraCmdModule : public SinglePortModule
             reply("err|Wegpunkt: Aktion nicht möglich (ungültig oder nicht gefunden)");
         sendWaypoints();
     }
+    // Offline-Karte gibt es am GAT562 nicht (kein Speicher-Chip). Antwort so, dass die Web-Seite „keine Karte“ zeigt.
     void mapCommand(const char *cmd)
     {
-        KiraMapFile &m = mapFile();
-        std::string err;
-        char b[120];
-        if (!strncmp(cmd, "mapd|", 5)) {
-            // Stück mit falschem Offset (Wiederholung) verwerfen; der Konfigurator macht beim gemeldeten Stand weiter
-            const char *data = strchr(cmd + 5, '|');
-            uint32_t off = strtoul(cmd + 5, nullptr, 10);
-            if (data && off == m.received() && !m.appendBase64(data + 1))
-                return reply("err|Karte: Daten konnten nicht geschrieben werden");
-            snprintf(b, sizeof(b), "k|a|%lu", (unsigned long)m.received());
-            reply(b);
-        } else if (!strcmp(cmd, "mapq")) {
-            snprintf(b, sizeof(b), "k|a|%lu|%lu|%d", (unsigned long)m.received(), (unsigned long)m.expected(), m.isUploading() ? 1 : 0);
-            reply(b);
-        } else if (!strncmp(cmd, "mapb|", 5)) {
-            if (m.beginUpload(strtoul(cmd + 5, nullptr, 10), err))
-                reply("k|ready");
-            else
-                reply(("err|Karte: " + err).c_str());
-        } else if (!strcmp(cmd, "mape")) {
-            if ((!m.isUploading() && m.available() && m.fileSize() == m.expected()) || m.finishUpload(err)) {
-                snprintf(b, sizeof(b), "k|ok|%lu", (unsigned long)m.fileSize());
-                reply(b);
-            } else
-                reply(("err|Karte: " + err).c_str());
-        } else if (!strcmp(cmd, "mapx")) {
-            m.remove();
-            snprintf(b, sizeof(b), "k|none|%lu", (unsigned long)m.storageBytes());
-            reply(b);
-        } else if (!strcmp(cmd, "mapi")) {
-            if (!m.available()) {
-                snprintf(b, sizeof(b), "k|none|%lu", (unsigned long)m.storageBytes());
-                return reply(b);
-            }
-            const MapHeader &h = m.header();
-            snprintf(b, sizeof(b), "k|info|%lu|%u|%ld|%ld|%ld|%ld|%lu", (unsigned long)m.fileSize(), (unsigned)h.level, (long)h.latMin,
-                     (long)h.lonMin, (long)h.latMax, (long)h.lonMax, (unsigned long)m.storageBytes());
-            reply(b);
-        } else
-            reply("err|unbekannter Befehl");
+        if (!strcmp(cmd, "mapi") || !strcmp(cmd, "mapx"))
+            reply("k|none|0");
+        else
+            reply("err|Karte: kein Kartenspeicher im Gerät");
     }
     // Antworten laufen über eine Warteschlange: lange Listen (Wegpunkte, Routen, Track) würden sonst die kleine
     // Meshtastic-Warteschlange zum Handy/Konfigurator (16 Plätze) überlaufen lassen. Routen und Tracks entstehen dabei
@@ -345,13 +309,11 @@ class KiraCmdModule : public SinglePortModule
             int32_t la, lo;
             uint32_t tm;
             char b[48];
-            mapFile().hold();
             while (ti < pts && out.size() < 180 && trackRead((uint16_t)id, ti, la, lo, tm)) {
                 snprintf(b, sizeof(b), "%ld,%ld,%lu\n", (long)la, (long)lo, (unsigned long)tm);
                 out += b;
                 ti++;
             }
-            mapFile().release();
             if (out.size() > 2)
                 return true;
             out = "t|end|" + std::to_string(pts);

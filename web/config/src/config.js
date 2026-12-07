@@ -12,7 +12,6 @@ import { create, toJson, fromJson, clone } from "@bufbuild/protobuf";
 import { renderMessage, el, group, fehlerText, deFehler } from "./form.js";
 import { SECTION_LABELS } from "./labels.js";
 import { deviceBar, showMsg } from "./devicebar.js";
-import { MapUpload, isTkm } from "./mapupload.js";
 
 const P = Protobuf;
 const STATUS_CONFIGURED = 7;
@@ -45,7 +44,7 @@ async function connect(kind) {
     setStatus("verbinde …");
     const transport = kind === "serial" ? await TransportWebSerial.create(115200) : await TransportWebBluetooth.create();
     const device = new MeshDevice(transport);
-    Object.assign(state, { device, transport, transportKind: kind === "serial" ? "USB" : "Bluetooth", mapInfo: undefined, mapAsked: false, config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now() });
+    Object.assign(state, { device, transport, transportKind: kind === "serial" ? "USB" : "Bluetooth", config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now() });
     state.nodes.clear();
 
     device.events.onDeviceStatus.subscribe((s) => {
@@ -154,14 +153,7 @@ const toast = (t, bad = false) => showMsg(t, bad);
 // ---------- Kira-Oberfläche (Port 287) ----------
 let kiraBuf = {};
 function kiraLine(t) {
-  mapper.onText(t);
-  if (/^k\|(ready|a\|)/.test(t) || /^k\|ok\|\d+$/.test(t)) return; // Kartenübertragung
-  if (t.startsWith("k|info|") || t.startsWith("k|none")) {
-    const f = t.split("|");
-    state.mapInfo = f[1] === "info" ? { size: +f[2], level: +f[3], bbox: [f[4] * 1e-7, f[5] * 1e-7, f[6] * 1e-7, f[7] * 1e-7], storage: +f[8] } : { none: true, storage: +f[2] };
-    renderSoon();
-    return;
-  }
+  if (t.startsWith("k|info|") || t.startsWith("k|none")) return; // Kartenantworten (keine Karte am GAT562)
   if (t.startsWith("k|end|")) {
     state.kira = { ...kiraBuf, version: t.slice(6) };
     kiraBuf = {};
@@ -176,191 +168,6 @@ function kiraLine(t) {
 function kiraSend(text) {
   return state.device?.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
 }
-// ---------- Offline-Karte (wie ThinkKiraM5; Karten kommen vom Kartenverzeichnis von ThinkKiraM5) ----------
-const mapper = new MapUpload(() => state.device, () => state.myNodeNum);
-const mapsUrl = () => root?.dataset.maps || "/_scripts/php/keylink/thinkkira/firmware.php";
-const FALLBACK_MAPS = [{ name: "potsdam-ludwigsfelde", title: "Potsdam – Ludwigsfelde", kind: "region", bbox: [52.26, 12.95, 52.45, 13.32] }];
-function loadMapList() {
-  if (state.mapList !== undefined) return;
-  state.mapList = null;
-  fetch(mapsUrl() + "?maps=1")
-    .then((r) => (r.ok ? r.json() : Promise.reject()))
-    .then((j) => {
-      state.mapList = Array.isArray(j.maps) && j.maps.length ? j.maps : null;
-      renderSoon();
-    })
-    .catch(() => {});
-}
-function mapForPosition(list) {
-  const p = state.nodes.get(state.myNodeNum)?.position;
-  if (!p?.latitudeI) return null;
-  const lat = p.latitudeI * 1e-7,
-    lon = p.longitudeI * 1e-7;
-  const hits = list.filter((m) => lat >= m.bbox[0] && lat <= m.bbox[2] && lon >= m.bbox[1] && lon <= m.bbox[3]);
-  const rank = (m) => ({ full: 0, region: 1 })[m.kind] ?? 2;
-  hits.sort((a, b) => rank(a) - rank(b) || (a.bbox[2] - a.bbox[0]) * (a.bbox[3] - a.bbox[1]) - (b.bbox[2] - b.bbox[0]) * (b.bbox[3] - b.bbox[1]));
-  return hits[0] ?? null;
-}
-// Kartenauswahl in drei Schritten: Bundesland → Art → Karte (kurze Namen, Details darunter statt in der Liste)
-const MAP_KINDS = [
-  ["region", "Stadt/Gebiet"],
-  ["full", "Alle Wege"],
-  ["grid", "Übersicht"],
-];
-const kindKey = (m) => (m.kind === "full" || m.kind === "region" ? m.kind : "grid");
-const MAP_DETAIL = ["", "nur Hauptstraßen", "Straßen und Feldwege", "alle Wege"];
-function shortTitle(m) {
-  let t = m.title;
-  if (m.kind === "full" && m.group && t.startsWith(m.group + " – ")) t = t.slice(m.group.length + 3);
-  return t.replace(/^Umgebung /, "");
-}
-function mapPicker() {
-  loadMapList();
-  const room = state.mapInfo?.storage ? state.mapInfo.storage - 4096 : 892 * 1024;
-  const list = (state.mapList || FALLBACK_MAPS).filter((m) => !m.bytes || m.bytes <= room);
-  if (!list.length) return el("div", { class: "small text-muted mb-2" }, "Keine passende Karte im Verzeichnis.");
-  const here = mapForPosition(list);
-  if (!state.mapPick || !list.some((m) => m.name === state.mapPick)) state.mapPick = (here ?? list[0]).name;
-  const cur = list.find((m) => m.name === state.mapPick);
-  const landOf = (m) => m.land ?? "Weitere";
-  const lands = [...new Set(list.map(landOf))].sort((x, y) => (x === "Weitere") - (y === "Weitere") || x.localeCompare(y, "de"));
-  const land = state.mapLand && lands.includes(state.mapLand) ? state.mapLand : landOf(cur);
-  const inLand = list.filter((m) => landOf(m) === land);
-  const kinds = MAP_KINDS.filter(([k]) => inLand.some((m) => kindKey(m) === k));
-  const kind = state.mapKind && kinds.some(([k]) => k === state.mapKind) ? state.mapKind : kindKey(cur.land === land || landOf(cur) === land ? cur : inLand[0]);
-  const maps = inLand.filter((m) => kindKey(m) === kind).sort((x, y) => (x.group ?? "").localeCompare(y.group ?? "", "de") || shortTitle(x).localeCompare(shortTitle(y), "de"));
-  const pick = maps.some((m) => m.name === state.mapPick) ? state.mapPick : maps[0]?.name;
-  state.mapPick = pick;
-  const sel = (label, opts, value, onchange) => {
-    const s = el("select", { class: "form-select form-select-sm", "aria-label": label, onchange });
-    for (const o of opts) s.append(o);
-    s.value = value;
-    return el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, label), s);
-  };
-  const landSel = sel("Bundesland", lands.map((l) => el("option", { value: l }, l)), land, (e) => ((state.mapLand = e.target.value), (state.mapKind = null), (state.mapPick = null), render()));
-  const kindBtns = el(
-    "div",
-    { class: "btn-group btn-group-sm mb-2", role: "group", "aria-label": "Art der Karte" },
-    ...kinds.map(([k, t]) => el("button", { type: "button", class: "btn " + (k === kind ? "btn-primary" : "btn-outline-primary"), onclick: () => ((state.mapKind = k), (state.mapPick = null), render()) }, t)),
-  );
-  // „Alle Wege“: Teile je Gebiet als Gruppe
-  const opts = [];
-  let og = null,
-    lastGroup;
-  for (const m of maps) {
-    const o = el("option", { value: m.name }, (here && m.name === here.name ? "📍 " : "") + shortTitle(m));
-    if (kind === "full" && m.group) {
-      if (m.group !== lastGroup) opts.push((og = el("optgroup", { label: m.group })));
-      lastGroup = m.group;
-      og.append(o);
-    } else opts.push(o);
-  }
-  const mapSel = sel("Karte", opts, pick, (e) => ((state.mapPick = e.target.value), render()));
-  const m = maps.find((x) => x.name === pick);
-  const details = m
-    ? el("div", { class: "small text-muted mb-2" }, [m.bytes ? Math.round(m.bytes / 1024) + " KB" : null, MAP_DETAIL[m.level] || null, m.title].filter(Boolean).join(" · "))
-    : null;
-  const toHere =
-    here && here.name !== pick
-      ? el("button", { type: "button", class: "btn btn-link btn-sm p-0 mb-2", onclick: () => ((state.mapLand = landOf(here)), (state.mapKind = kindKey(here)), (state.mapPick = here.name), render()) }, "📍 Karte für meinen Standort: " + shortTitle(here))
-      : null;
-  return el("div", {}, toHere, landSel, kindBtns, mapSel, details);
-}
-async function pickFile(accept) {
-  return new Promise((res) => {
-    const i = el("input", { type: "file", accept, onchange: () => res(i.files[0] ?? null) });
-    i.click();
-  });
-}
-async function uploadMap(bytes, label) {
-  if (!state.device) return toast("Bitte zuerst das Gerät verbinden.", true);
-  if (state.status !== "verbunden") return toast("Das Gerät verbindet sich noch. Bitte warten, bis oben „verbunden“ steht.", true);
-  if (!isTkm(bytes)) return toast("Das ist keine ThinkKira-Kartendatei (.tkm).", true);
-  if (state.mapInfo?.storage === 0) return toast("Im Gerät wurde kein Kartenspeicher gefunden.", true);
-  state.mapUp = { total: bytes.length, sent: 0, label, cancel: false };
-  state.mapLogText = null;
-  render();
-  try {
-    await mapper.upload(bytes, {
-      label,
-      cancelled: () => state.mapUp?.cancel,
-      onProgress: (sent) => {
-        state.mapUp.sent = sent;
-        render();
-      },
-    });
-    kiraSend("mapi");
-    toast("Karte „" + label + "“ übertragen (" + Math.round(bytes.length / 1024) + " KB).");
-  } catch (e) {
-    mapper.mlog("Fehler:", e.message);
-    state.mapLogText = mapper.log.join("\n");
-    toast("Karte: " + fehlerText(e), true);
-  } finally {
-    state.mapUp = null;
-    render();
-  }
-}
-function mapBox() {
-  if (state.device && state.mapInfo === undefined && !state.mapAsked) {
-    state.mapAsked = true;
-    setTimeout(() => kiraSend("mapi"), 0);
-  }
-  const mi = state.mapInfo,
-    up = state.mapUp;
-  const info = !mi
-    ? el("div", { class: "small text-muted mb-2" }, "Frage das Gerät … (ab Firmware 0.7.0)")
-    : mi.storage === 0
-      ? el("div", { class: "small text-danger mb-2" }, "Im Gerät wurde kein Kartenspeicher gefunden.")
-      : mi.none
-        ? el("div", { class: "small text-muted mb-2" }, `Keine Karte im Gerät (Platz: ${Math.round((mi.storage - 4096) / 1024)} KB).`)
-        : el("div", { class: "small mb-2" }, `Im Gerät: ${Math.round(mi.size / 1024)} KB, Detailstufe ${mi.level}, ${mi.bbox[0].toFixed(2)}–${mi.bbox[2].toFixed(2)} N, ${mi.bbox[1].toFixed(2)}–${mi.bbox[3].toFixed(2)} O`);
-  return group(
-    "Offline-Karte",
-    info,
-    up
-      ? el(
-          "div",
-          {},
-          el("div", { class: "small mb-1" }, `Übertrage „${up.label}“ … ${Math.round(up.sent / 1024)} von ${Math.round(up.total / 1024)} KB`),
-          el("div", { class: "progress mb-2", role: "progressbar", "aria-label": "Fortschritt" }, el("div", { class: "progress-bar", style: `width:${Math.round((100 * up.sent) / up.total)}%` })),
-          btn("Abbrechen", () => (up.cancel = true), "outline-danger", "fa-times"),
-        )
-      : el(
-          "div",
-          {},
-          mapPicker(),
-          btn(
-            "Karte laden",
-            async () => {
-              const m = (state.mapList || FALLBACK_MAPS).find((x) => x.name === state.mapPick) ?? FALLBACK_MAPS[0];
-              try {
-                toast("Lade Karte „" + m.title + "“ …");
-                const r = await fetch(mapsUrl() + "?map=" + encodeURIComponent(m.name));
-                if (!r.ok) throw deFehler("Karte nicht erreichbar (" + r.status + ").");
-                await uploadMap(new Uint8Array(await r.arrayBuffer()), m.title);
-              } catch (e) {
-                toast(fehlerText(e), true);
-              }
-            },
-            "primary",
-            "fa-map",
-          ),
-          btn(
-            "Kartendatei wählen …",
-            async () => {
-              const f = await pickFile(".tkm");
-              if (f) await uploadMap(new Uint8Array(await f.arrayBuffer()), f.name);
-            },
-            "outline-secondary",
-            "fa-folder-open",
-          ),
-          mi && !mi.none ? btn("Karte löschen", () => confirm("Die Offline-Karte im Gerät löschen?") && kiraSend("mapx"), "outline-danger", "fa-trash") : null,
-          state.mapLogText ? btn("Fehlerprotokoll kopieren", () => navigator.clipboard.writeText(state.mapLogText).then(() => toast("Protokoll kopiert.")), "outline-secondary", "fa-clipboard") : null,
-        ),
-    hint("Gleiche Karten wie bei ThinkKiraM5. Übertragung per USB dauert einige Minuten, per Bluetooth länger. Kartendaten © OpenStreetMap-Mitwirkende (ODbL)."),
-  );
-}
-
 const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt" };
 
 // ---------- Speichern ----------
@@ -598,7 +405,6 @@ function pageKira() {
     ),
     group("Schnellantworten", hint("Eine Antwort pro Zeile, zusammen höchstens 169 Zeichen. Am Gerät: Nachrichten → Mitte."), replies,
       btn("Alles speichern", save, "primary", "fa-save"), btn("Neu laden", () => kiraSend("kget"), "outline-secondary", "fa-sync")),
-    mapBox(),
   );
 }
 

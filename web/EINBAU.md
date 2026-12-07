@@ -54,7 +54,7 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 <script type="module" src="/_scripts/php/keylink/thinkkiragat/firmware.php?asset=thinkkira-gat-map.js"></script>
 ```
 
-- Karte (OpenStreetMap) mit Ortssuche, Wegpunkte, Routen planen, Tracks vom Gerät, eigene Offline-Karte bauen.
+- Karte (OpenStreetMap) mit Ortssuche, Wegpunkte, Routen planen, Tracks vom Gerät.
 - Gerät per USB oder Bluetooth (Chrome/Edge, HTTPS). Kein WLAN. Leaflet ist eingebaut, Bootstrap und Font Awesome kommen von der Seite.
 - Ab Firmware 0.8.0.
 

@@ -64,7 +64,7 @@ int navRouteNo();                     // -1 = keine Route aktiv
 int navRouteIdx();
 bool navLegChanged();                 // einmal true, wenn der nächste Routenpunkt dran ist
 
-// Track-Aufzeichnung (im Kartenspeicher, siehe KiraMap.h)
+// Track-Aufzeichnung (im internen Flash, siehe KiraTrack.h)
 bool trackOn();
 bool setTracking(bool on);            // false = kein Speicher
 int runningTrack();                   // id oder -1
