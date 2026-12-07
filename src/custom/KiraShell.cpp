@@ -135,7 +135,7 @@ class Shell : private concurrency::OSThread
     enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_MAP, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
     enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
-                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_ROUTE_GO };
+                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_ROUTE_GO, M_NODES };
 
     KiraOled *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -146,6 +146,7 @@ class Shell : private concurrency::OSThread
     int sel[P_COUNT] = {0};
     // Karte
     uint8_t mapZoom = MAP_ZOOM_DEFAULT;
+    uint32_t lastPurge = 0;
     bool mapFree = false, mapPan = false, mapCourseUp = false;
     int32_t mapLat = 0, mapLon = 0, followLat = 0, followLon = 0;
     int scroll = 0;
@@ -256,13 +257,42 @@ class Shell : private concurrency::OSThread
         else
             snprintf(out, len, "%u%s", (unsigned)(d / 86400), L("T", "d"));
     }
+    // Knoten zu lange nicht gehört (Einstellung „Knoten ausblenden nach“). Favoriten bleiben immer.
+    // Unbekanntes Alter (vor dem Start gehört, Uhr noch nicht gestellt) zählt als alt: erscheint wieder, sobald er sendet.
+    static bool tooOld(const meshtastic_NodeInfoLite *n)
+    {
+        uint16_t h = settings().nodeAge;
+        if (!h || nodeInfoLiteIsFavorite(n))
+            return false;
+        uint32_t d = heardAgo(n);
+        return d == UINT32_MAX || d > h * 3600UL;
+    }
+    // Knoten mit bekanntem, zu hohem Alter ganz aus der Datenbank löschen
+    void purgeOldNodes()
+    {
+        uint16_t h = settings().nodeAge;
+        if (!h)
+            return;
+        std::vector<NodeNum> gone;
+        uint32_t me = nodeDB->getNodeNum();
+        for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
+            meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
+            if (!n || n->num == me || nodeInfoLiteIsFavorite(n))
+                continue;
+            uint32_t d = heardAgo(n);
+            if (d != UINT32_MAX && d > h * 3600UL)
+                gone.push_back(n->num);
+        }
+        for (NodeNum num : gone)
+            nodeDB->removeNodeByNum(num);
+    }
     std::vector<meshtastic_NodeInfoLite *> nodes()
     {
         std::vector<meshtastic_NodeInfoLite *> v;
         uint32_t me = nodeDB->getNodeNum();
         for (size_t i = 0; i < nodeDB->getNumMeshNodes(); i++) {
             meshtastic_NodeInfoLite *n = nodeDB->getMeshNodeByIndex(i);
-            if (n && n->num != me)
+            if (n && n->num != me && !tooOld(n))
                 v.push_back(n);
         }
         std::sort(v.begin(), v.end(), [](meshtastic_NodeInfoLite *a, meshtastic_NodeInfoLite *b) { return heardAgo(a) < heardAgo(b); });
@@ -274,7 +304,7 @@ class Shell : private concurrency::OSThread
         case P_MSGS:
             return (kiraMessages ? kiraMessages->count() : 0) + 1;
         case P_NODES:
-            return (int)nodes().size();
+            return (int)nodes().size() + 1; // + „Suchen / Liste leeren“
         case P_STATUS:
             return 6;
         default:
@@ -579,12 +609,24 @@ class Shell : private concurrency::OSThread
         auto v = nodes();
         if (v.empty()) {
             disp->drawString(0, 16, L("Noch niemand gehört.", "Nobody heard yet."));
+            lr(46, "", L("Mitte = Suchen", "Center = search"));
             return;
         }
-        if (sel[P_NODES] >= (int)v.size())
-            sel[P_NODES] = (int)v.size() - 1;
+        if (sel[P_NODES] > (int)v.size())
+            sel[P_NODES] = (int)v.size();
         int first = sel[P_NODES] > 3 ? sel[P_NODES] - 3 : 0;
-        for (int i = 0; i < 4 && first + i < (int)v.size(); i++) {
+        for (int i = 0; i < 4 && first + i <= (int)v.size(); i++) {
+            if (first + i == (int)v.size()) { // letzte Zeile: Menü
+                int y = 13 + i * 12;
+                bool hl = first + i == sel[P_NODES];
+                if (hl) {
+                    disp->fillRect(0, y + 1, 128, 12);
+                    disp->setColor(BLACK);
+                }
+                disp->drawString(0, y, L("» Suchen / Liste leeren", "» Search / clear list"));
+                disp->setColor(WHITE);
+                break;
+            }
             meshtastic_NodeInfoLite *k = v[first + i];
             char a[8], r[20];
             agoNode(k, a, sizeof(a));
@@ -896,6 +938,49 @@ class Shell : private concurrency::OSThread
         else
             snprintf(b, sizeof(b), "%s: %u", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size());
         lr(46, b, L("Mitte = Menü", "Center = menu"));
+    }
+    static std::string ageName(uint16_t h)
+    {
+        if (!h)
+            return L("nie", "never");
+        char b[16];
+        if (h < 48)
+            snprintf(b, sizeof(b), "%u h", (unsigned)h);
+        else
+            snprintf(b, sizeof(b), "%u %s", (unsigned)(h / 24), L("Tage", "days"));
+        return b;
+    }
+    void openNodesMenu()
+    {
+        std::vector<std::string> it = {L("Knoten suchen", "Search nodes"), L("Liste leeren", "Clear list"),
+                                       std::string(L("Ausblenden nach: ", "Hide after: ")) + ageName(settings().nodeAge),
+                                       backItem()};
+        openMenu(M_NODES, L("Knoten", "Nodes"), it, V_PAGE);
+    }
+    void nodesMenuSelect(int i)
+    {
+        static const uint16_t AGES[] = {1, 6, 24, 72, 168, 0};
+        view = V_PAGE;
+        if (i == 0) {
+            // eigene Knoteninfo mit Bitte um Antwort: Knoten in Reichweite melden sich
+            bool ok = nodeInfoModule && nodeInfoModule->sendOurNodeInfo(NODENUM_BROADCAST, true, 0, true);
+            showToast(ok ? L("Suche gesendet", "Search sent") : L("Gerade nicht möglich", "Not possible now"));
+        } else if (i == 1) {
+            nodeDB->resetNodes(true); // Favoriten bleiben
+            sel[P_NODES] = 0;
+            showToast(L("Liste geleert", "List cleared"));
+        } else if (i == 2) {
+            uint16_t cur = settings().nodeAge, next = AGES[0];
+            for (size_t k = 0; k < sizeof(AGES) / sizeof(AGES[0]); k++)
+                if (AGES[k] == cur) {
+                    next = AGES[(k + 1) % (sizeof(AGES) / sizeof(AGES[0]))];
+                    break;
+                }
+            settings().nodeAge = next;
+            saveSettings();
+            openNodesMenu();
+            menuSel = 2;
+        }
     }
     void drawNode()
     {
@@ -1384,6 +1469,9 @@ class Shell : private concurrency::OSThread
                 view = V_PAGE;
             return;
         }
+        case M_NODES:
+            nodesMenuSelect(i);
+            return;
         case M_NODE:
             if (i == 0)
                 openReply(nodeNum, 0, V_NODE);
@@ -1812,7 +1900,8 @@ class Shell : private concurrency::OSThread
                 if (sel[P_NODES] < (int)v.size()) {
                     nodeNum = v[sel[P_NODES]]->num;
                     view = V_NODE;
-                }
+                } else
+                    openNodesMenu();
             } else if (page == P_NAV) {
                 openNavMenu();
             } else if (page == P_STATUS) {
@@ -1831,6 +1920,10 @@ class Shell : private concurrency::OSThread
     int32_t runOnce() override
     {
         uint32_t now = millis();
+        if (now - lastPurge > 10 * 60 * 1000UL) { // alle 10 min alte Knoten löschen
+            lastPurge = now;
+            purgeOldNodes();
+        }
         // neue Nachricht: Anzeige an, Hinweis, Ton
         if (kiraMessages && kiraMessages->lastInMs() != lastSeenMsg) {
             lastSeenMsg = kiraMessages->lastInMs();

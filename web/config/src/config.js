@@ -168,7 +168,7 @@ function kiraLine(t) {
 function kiraSend(text) {
   return state.device?.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
 }
-const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt" };
+const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt", nodeage: "Knoten ausblenden" };
 
 // ---------- Speichern ----------
 async function withEdit(fn) {
@@ -374,7 +374,7 @@ function pageKira() {
     if (f.replies.length > 169) return toast("Schnellantworten: zusammen höchstens 169 Zeichen.", true);
     const [h, m] = alarmTime.value.split(":").map(Number);
     f.alarm = `${alarmOn.checked ? 1 : 0},${(h || 0) * 100 + (m || 0)},${f._days}`;
-    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow"].filter((x) => String(f[x]) !== String(k[x]));
+    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage"].filter((x) => String(f[x]) !== String(k[x]));
     if (!keys.length) return toast("Keine Änderungen.");
     for (const x of keys) {
       await kiraSend(`kset|${x}=${f[x]}`);
@@ -394,6 +394,7 @@ function pageKira() {
       row("LED-Hinweise (blau)", sel("leds", [[1, "an"], [0, "aus"]])),
       row("Energie", sel("profile", [[255, "Eigene Einstellungen"], [0, "Wandern (GPS 30 s)"], [1, "Basis (GPS 5 min)"], [2, "Nur Nachrichten (GPS aus)"], [3, "Maximal sparen (GPS und Bluetooth aus)"], [4, "Automatisch (GPS je nach Nutzung und Akku)"]])),
       row("Karte folgt der Position", sel("mapfollow", [[0, "immer"], [1, "erst am Rand"], [2, "nie"]])),
+      k.nodeage === undefined ? null : row("Knoten ausblenden nach (nicht gehört seit)", sel("nodeage", [[1, "1 Stunde"], [6, "6 Stunden"], [24, "24 Stunden"], [72, "3 Tagen"], [168, "7 Tagen"], [0, "nie"]])),
     ),
     group(
       "SOS und Wecker",

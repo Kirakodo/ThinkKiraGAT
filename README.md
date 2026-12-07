@@ -1,15 +1,15 @@
-# ThinkKiraGAT v0.9.1
+# ThinkKiraGAT v0.9.2
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.1 (7.12.2026).** Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
+> **Stand: v0.9.2 (7.12.2026).** Knotenliste: alte Knoten verschwinden von selbst (einstellbar), „Knoten suchen“ und „Liste leeren“ am Gerät. 0.9.1: Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
 
 ## Funktionen
 
 - **Funk:** Kira-Funk (wie ThinkKiraM5 und ThinkKiraSX) oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
 - **Seiten:** Start, Nachrichten, Knoten, Navi, Status. Reihenfolge, Startseite und Statuszeile im Designer einstellbar
 - **Nachrichten:** lesen, Schnellantworten, eigene Texte mit T9
-- **Knoten:** Liste mit Entfernung und Empfang, Knoten öffnen und hinführen
+- **Knoten:** Liste mit Entfernung und Empfang, Knoten öffnen und hinführen. Letzte Zeile „Suchen / Liste leeren“: Knoten in Reichweite abfragen, Liste leeren, alte Knoten ausblenden nach 1 h bis 7 Tagen (Standard 24 h)
 - **Navi:** Pfeil, Entfernung, Ankunftston. Wegpunkte speichern und löschen, Richtung aus GPS
 - **Routen:** bis 12 Routen mit je 40 Punkten (auf der Webseite geplant), Punkt für Punkt in Luftlinie, am Punkt automatisch weiter
 - **Track:** Weg aufzeichnen (alle 10 s, ab 10 m), bis 5 Tracks mit je 1535 Punkten im internen Speicher
