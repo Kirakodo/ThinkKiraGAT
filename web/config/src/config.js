@@ -617,13 +617,7 @@ function pageSystem() {
       "Gerät",
       btn("Neustart", () => state.device?.reboot(2), "outline-secondary", "fa-redo"),
       btn("Ausschalten", ask("Gerät ausschalten? Einschalten danach mit der Taste am Gerät.", () => state.device?.shutdown(2)), "outline-secondary", "fa-power-off"),
-      btn(
-        "Update-Modus (USB-Laufwerk)",
-        ask("Gerät in den Update-Modus schalten? Es erscheint als Laufwerk, dann im Loader die Firmware aufspielen.", () => state.device?.enterDfuMode()),
-        "outline-primary",
-        "fa-microchip",
-      ),
-      hint("Update-Modus öffnet das USB-Laufwerk ohne Knopf: danach im Tab „Loader“ weitermachen."),
+      hint("Firmware-Update: im Tab „Loader“, ganz ohne Knopf und ohne Laufwerk."),
     ),
     group(
       "Zurücksetzen",

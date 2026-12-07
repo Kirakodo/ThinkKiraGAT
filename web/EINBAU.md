@@ -22,7 +22,7 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 ```
 
 - Das GAT562 hat kein WLAN und keinen ESP32: Der Loader schreibt die UF2-Datei direkt aufs USB-Laufwerk des Geräts
-  (nach „Update-Modus“ im Konfigurator), über die File-System-Access-API. Nur Chrome/Edge am PC, nur HTTPS.
+  (Loader öffnet das Laufwerk selbst), über die File-System-Access-API. Nur Chrome/Edge am PC, nur HTTPS.
 - Andere Browser: Download-Knöpfe (UF2, Bluetooth-ZIP, Lösch-UF2), Datei selbst aufs Laufwerk ziehen.
 - Option „Gerät vorher komplett löschen“ ist standardmäßig aus.
 
@@ -36,7 +36,7 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 
 - Alle Einstellungen per USB (Web Serial) oder Bluetooth (Web Bluetooth), nur Chrome/Edge, nur HTTPS. Kein WLAN.
 - Bereiche: Gerät, Nachrichten, Knoten, Kanäle, Funk, GPS, Energie, Bluetooth, Anzeige, Sicherheit, Module,
-  Schnellantworten, System (Sicherung, Neustart, Update-Modus, Werkszustand).
+  Schnellantworten, System (Sicherung, Neustart, Werkszustand).
 
 ## Designer (Karte `Designer.php`)
 

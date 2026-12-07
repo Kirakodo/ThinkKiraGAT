@@ -108,6 +108,8 @@ static const uint8_t SCK = PIN_SPI_SCK;
 #define PIN_QSPI_IO3 2
 #define EXTERNAL_FLASH_DEVICES IS25LP080D
 #define EXTERNAL_FLASH_USE_QSPI
+// Das GAT562 30S hat keinen QSPI-Chip: CS/IO0/IO2 sind Steuerkreuz-Tasten. Nie ansprechen.
+#define THINKKIRA_GAT_NO_QSPI 1
 
 // LoRa SX1262 (30-dBm-Endstufe, DIO2 schaltet die Antenne, DIO3 versorgt den TCXO)
 #define USE_SX1262

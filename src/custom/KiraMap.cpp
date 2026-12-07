@@ -99,6 +99,9 @@ void probe()
     if (probed)
         return;
     probed = true;
+#ifdef THINKKIRA_GAT_NO_QSPI
+    return; // kein Speicher-Chip: die QSPI-Pins sind beim GAT562 30S das Steuerkreuz (26/28/30)
+#endif
     Session s;
     if (!s.ok || !cinstr(0x9F, 4))
         return;
