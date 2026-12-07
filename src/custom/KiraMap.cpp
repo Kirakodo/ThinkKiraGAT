@@ -360,14 +360,29 @@ bool KiraMapFile::remove()
     return true;
 }
 
-// ---------- Tracks ----------
+// ---------- Tracks im internen Flash (der GAT562 hat keinen QSPI-Chip) ----------
+// Bereich TRK_BASE..0xEA000 (darüber WarmNodeStore + LittleFS). Das Linker-Skript der Variante endet bei TRK_BASE,
+// die Firmware kann den Bereich also nie überdecken. Bootloader schreibt nur so weit wie die neue Firmware: Tracks
+// bleiben bei Updates erhalten. Punkte werden im RAM gesammelt und alle TBUF Punkte geschrieben (schont den Flash).
+} // namespace ThinkKira
+#include "flash/flash_nrf5x.h"
+namespace ThinkKira
+{
 namespace
 {
+constexpr uint32_t TRK_BASE = 0xCC000; // = Ende FLASH im Linker-Skript thinkkira_gat562.ld
+constexpr uint32_t TBUF = 16;
 std::vector<TrackInfo> trks;
 bool trksLoaded = false;
+struct Pend {
+    uint16_t id = 0;
+    uint32_t n = 0;            // Punkte im Puffer
+    uint32_t r[TBUF][4] = {};  // lat, lon, t, 0
+} pend;
+
 uint32_t slotAddr(uint8_t slot)
 {
-    return chipBytes - TRACK_AREA + slot * SLOT;
+    return TRK_BASE + slot * SLOT;
 }
 TrackInfo *findTrack(uint16_t id)
 {
@@ -379,7 +394,18 @@ TrackInfo *findTrack(uint16_t id)
 bool recEmpty(uint8_t slot, uint32_t i)
 {
     uint32_t r[4];
-    return !readAt(slotAddr(slot) + THDR + i * REC, (uint8_t *)r, REC) || r[3] == 0xFFFFFFFF;
+    flash_nrf5x_read(r, slotAddr(slot) + THDR + i * REC, REC);
+    return r[3] == 0xFFFFFFFF;
+}
+uint32_t flashed(const TrackInfo &t) // schon im Flash
+{
+    return pend.n && pend.id == t.id ? t.points - pend.n : t.points;
+}
+void eraseSlot(uint8_t slot)
+{
+    flash_nrf5x_flush(); // Cache könnte diese Seite noch halten
+    for (uint32_t a = 0; a < SLOT; a += 4096)
+        flash_nrf5x_erase(slotAddr(slot) + a);
 }
 void loadTracks()
 {
@@ -387,21 +413,16 @@ void loadTracks()
         return;
     trksLoaded = true;
     trks.clear();
-    if (!trackStorageOk())
-        return;
-    Session s;
-    if (!s.ok)
-        return;
     for (uint8_t slot = 0; slot < SLOTS; slot++) {
         uint32_t h[4];
-        if (!readAt(slotAddr(slot), (uint8_t *)h, THDR) || h[0] != TMAGIC)
+        flash_nrf5x_read(h, slotAddr(slot), THDR);
+        if (h[0] != TMAGIC)
             continue;
         TrackInfo t;
         t.id = (uint16_t)h[1];
         t.start = h[2];
         t.slot = slot;
-        // Anzahl: erster leerer Eintrag (binäre Suche, Einträge werden nur hinten angehängt)
-        uint32_t lo = 0, hi = TRACK_MAX_POINTS;
+        uint32_t lo = 0, hi = TRACK_MAX_POINTS; // erster leerer Eintrag (nur hinten angehängt)
         while (lo < hi) {
             uint32_t mid = (lo + hi) / 2;
             if (recEmpty(slot, mid))
@@ -416,13 +437,22 @@ void loadTracks()
 }
 } // namespace
 
+void trackFlush()
+{
+    if (!pend.n)
+        return;
+    TrackInfo *t = findTrack(pend.id);
+    if (t) {
+        uint32_t first = t->points - pend.n;
+        flash_nrf5x_write(slotAddr(t->slot) + THDR + first * REC, pend.r, pend.n * REC);
+        flash_nrf5x_flush();
+    }
+    pend.n = 0;
+}
+
 bool trackStorageOk()
 {
-    KiraMapFile &m = mapFile();
-    if (m.storageBytes() == 0 || chipBytes <= TRACK_AREA * 2)
-        return false;
-    // alte, größere Karte reicht in den Track-Bereich: dann keine Tracks
-    return !m.available() || DATA + m.fileSize() <= chipBytes - TRACK_AREA;
+    return true;
 }
 
 const std::vector<TrackInfo> &trackList()
@@ -434,8 +464,7 @@ const std::vector<TrackInfo> &trackList()
 int trackNew(uint32_t start)
 {
     loadTracks();
-    if (!trackStorageOk())
-        return -1;
+    trackFlush();
     bool used[SLOTS] = {false};
     for (auto &t : trks)
         used[t.slot] = true;
@@ -451,19 +480,10 @@ int trackNew(uint32_t start)
     for (auto &t : trks)
         if (t.id >= id)
             id = t.id + 1;
-    Session s;
-    if (!s.ok)
-        return -1;
-    for (uint32_t a = 0; a < SLOT; a += 4096)
-        if (!erase4k(slotAddr(slot) + a))
-            return -1;
-    alignas(4) static uint32_t h[4];
-    h[0] = TMAGIC;
-    h[1] = id;
-    h[2] = start;
-    h[3] = 0;
-    if (!program(slotAddr(slot), (const uint8_t *)h, THDR))
-        return -1;
+    eraseSlot((uint8_t)slot);
+    uint32_t h[4] = {TMAGIC, id, start, 0};
+    flash_nrf5x_write(slotAddr(slot), h, THDR);
+    flash_nrf5x_flush();
     TrackInfo t;
     t.id = id;
     t.start = start;
@@ -478,17 +498,17 @@ bool trackAppend(uint16_t id, int32_t lat, int32_t lon, uint32_t tm)
     TrackInfo *t = findTrack(id);
     if (!t || t->points >= TRACK_MAX_POINTS)
         return false;
-    Session s;
-    if (!s.ok)
-        return false;
-    alignas(4) static uint32_t r[4];
+    if (pend.n && pend.id != id)
+        trackFlush();
+    pend.id = id;
+    uint32_t *r = pend.r[pend.n++];
     r[0] = (uint32_t)lat;
     r[1] = (uint32_t)lon;
     r[2] = tm;
     r[3] = 0; // belegt
-    if (!program(slotAddr(t->slot) + THDR + t->points * REC, (const uint8_t *)r, REC))
-        return false;
     t->points++;
+    if (pend.n >= TBUF || t->points >= TRACK_MAX_POINTS)
+        trackFlush();
     return true;
 }
 
@@ -498,10 +518,12 @@ bool trackRead(uint16_t id, uint32_t idx, int32_t &lat, int32_t &lon, uint32_t &
     TrackInfo *t = findTrack(id);
     if (!t || idx >= t->points)
         return false;
-    Session s;
+    uint32_t f = flashed(*t);
     uint32_t r[4];
-    if (!s.ok || !readAt(slotAddr(t->slot) + THDR + idx * REC, (uint8_t *)r, REC))
-        return false;
+    if (idx >= f)
+        memcpy(r, pend.r[idx - f], REC);
+    else
+        flash_nrf5x_read(r, slotAddr(t->slot) + THDR + idx * REC, REC);
     lat = (int32_t)r[0];
     lon = (int32_t)r[1];
     tm = r[2];
@@ -514,11 +536,10 @@ bool trackDelete(uint16_t id)
     TrackInfo *t = findTrack(id);
     if (!t)
         return false;
-    {
-        Session s;
-        if (s.ok)
-            erase4k(slotAddr(t->slot)); // Kopf weg = Platz frei
-    }
+    if (pend.id == id)
+        pend.n = 0;
+    flash_nrf5x_flush();
+    flash_nrf5x_erase(slotAddr(t->slot)); // Kopf weg = Platz frei
     trks.erase(trks.begin() + (t - trks.data()));
     return true;
 }

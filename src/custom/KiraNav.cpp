@@ -494,6 +494,7 @@ bool setTracking(bool on)
         nav->trackOn = true;
     } else if (!on && nav->trackOn) {
         nav->trackOn = false;
+        trackFlush();
         if (runningTrackPoints() == 0) // leer: nicht behalten
             trackDelete((uint16_t)nav->trackId);
         nav->trackId = -1;
