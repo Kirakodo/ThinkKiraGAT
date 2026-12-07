@@ -761,6 +761,67 @@ class Shell : private concurrency::OSThread
         menuSel = idx;
         openSettings();
     }
+    std::string backItem() { return L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"); }
+    void openNavMenu()
+    {
+        std::vector<std::string> it = {L("Wegpunkt als Ziel", "Go to waypoint"), L("Knoten als Ziel", "Go to node"),
+                                       L("Wegpunkt hier speichern", "Save waypoint here"), L("Wegpunkt l\xC3\xB6schen", "Delete waypoint")};
+        if (navTarget().kind != TARGET_NONE)
+            it.push_back(L("Ziel aufheben", "Clear target"));
+        it.push_back(backItem());
+        openMenu(M_NAV, "Navi", it, V_PAGE);
+    }
+    // Wegpunkte, nächster zuerst
+    void openWaypoints(MenuId id)
+    {
+        std::vector<std::pair<float, const StoredWaypoint *>> v;
+        for (const auto &w : waypointStore.getWaypoints())
+            v.push_back({distanceTo(w.waypoint.latitude_i, w.waypoint.longitude_i), &w});
+        std::sort(v.begin(), v.end(), [](const std::pair<float, const StoredWaypoint *> &a, const std::pair<float, const StoredWaypoint *> &b) {
+            return (a.first < 0 ? 1e12f : a.first) < (b.first < 0 ? 1e12f : b.first);
+        });
+        std::vector<std::string> it;
+        std::vector<uint32_t> ids;
+        for (auto &e : v) {
+            it.push_back(std::string(e.second->waypoint.name[0] ? e.second->waypoint.name : "?") + "  " + formatDistance(e.first));
+            ids.push_back(e.second->waypoint.id);
+        }
+        if (it.empty()) {
+            showToast(L("Keine Wegpunkte", "No waypoints"));
+            return;
+        }
+        it.push_back(backItem());
+        openMenu(id, id == M_WP_GO ? L("Ziel w\xC3\xA4hlen", "Choose target") : L("L\xC3\xB6schen", "Delete"), it, V_PAGE);
+        menuIds = ids;
+    }
+    void openNodeTargets()
+    {
+        std::vector<std::string> it;
+        std::vector<uint32_t> ids;
+        for (auto *n : nodes()) {
+            meshtastic_PositionLite pos;
+            if (!nodeDB->copyNodePosition(n->num, pos) || (!pos.latitude_i && !pos.longitude_i))
+                continue;
+            it.push_back(std::string(n->long_name[0] ? n->long_name : n->short_name) + "  " +
+                         formatDistance(distanceTo(pos.latitude_i, pos.longitude_i)));
+            ids.push_back(n->num);
+        }
+        if (it.empty()) {
+            showToast(L("Kein Knoten mit Position", "No node with position"));
+            return;
+        }
+        it.push_back(backItem());
+        openMenu(M_NODE_GO, L("Ziel w\xC3\xA4hlen", "Choose target"), it, V_PAGE);
+        menuIds = ids;
+    }
+    void goNav(const char *what)
+    {
+        page = P_NAV;
+        view = V_PAGE;
+        char b[48];
+        snprintf(b, sizeof(b), "%s %s", L("Ziel:", "Target:"), what);
+        showToast(b);
+    }
     void openSettings()
     {
         std::vector<std::string> items;
