@@ -20,6 +20,7 @@ const TK_ASSETS = [
     'thinkkira-gat-config.js'     => 'text/javascript; charset=utf-8',
     'thinkkira-gat-config.css'    => 'text/css; charset=utf-8',
     'thinkkira-gat-designer.html' => 'text/html; charset=utf-8',
+    'thinkkira-gat-map.js'        => 'text/javascript; charset=utf-8',
 ];
 
 // Tag des neuesten Releases (z. B. v0.1.0), ohne API-Limit über die Weiterleitung von /releases/latest

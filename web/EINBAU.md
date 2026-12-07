@@ -47,9 +47,20 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 
 - Braucht kein Gerät. Entwurf bleibt im Browser, Export/Import als `thinkkira-gat-design.json`.
 
+## Karte & Wegpunkte (Karte `Karte.php`, wie bei ThinkKiraM5)
+
+```html
+<div id="tk-gat-map"></div>
+<script type="module" src="/_scripts/php/keylink/thinkkiragat/firmware.php?asset=thinkkira-gat-map.js"></script>
+```
+
+- Karte (OpenStreetMap) mit Ortssuche, Wegpunkte, Routen planen, Tracks vom Gerät, eigene Offline-Karte bauen.
+- Gerät per USB oder Bluetooth (Chrome/Edge, HTTPS). Kein WLAN. Leaflet ist eingebaut, Bootstrap und Font Awesome kommen von der Seite.
+- Ab Firmware 0.8.0.
+
 ## Erlaubte Dateien in `firmware.php`
 `?asset=` `manifest.json` · `thinkkira-gat.uf2` · `thinkkira-gat-ota.zip` · `thinkkira-gat-erase.uf2` ·
-`thinkkira-gat-loader.js` · `thinkkira-gat-loader.css` · `thinkkira-gat-config.js` · `thinkkira-gat-config.css` · `thinkkira-gat-designer.js` · `thinkkira-gat-designer.html`
+`thinkkira-gat-loader.js` · `thinkkira-gat-loader.css` · `thinkkira-gat-config.js` · `thinkkira-gat-config.css` · `thinkkira-gat-designer.js` · `thinkkira-gat-designer.html` · `thinkkira-gat-map.js`
 Dazu `?releases=1` (Versionsliste) und `?tag=v0.1.0&asset=…` (ältere Version), `&download=1` erzwingt Download.
 
 ## Updates

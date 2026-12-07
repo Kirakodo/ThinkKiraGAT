@@ -4,7 +4,7 @@
   "description": "ThinkKira GAT562 – Loader und Designer",
   "private": true,
   "scripts": {
-    "build": "vite build -c vite.loader.config.js && vite build -c vite.designer.config.js && vite build -c vite.config.config.js && node tools/offline-html.mjs",
+    "build": "vite build -c vite.loader.config.js && vite build -c vite.designer.config.js && vite build -c vite.config.config.js && vite build -c vite.map.config.js && node tools/offline-html.mjs",
     "dev": "vite"
   },
   "license": "GPL-3.0-only",
@@ -17,6 +17,7 @@
     "@meshtastic/core": "^2.6.7",
     "@meshtastic/protobufs": "^2.8.0",
     "@meshtastic/transport-web-bluetooth": "^0.1.5",
-    "@meshtastic/transport-web-serial": "^0.2.5"
+    "@meshtastic/transport-web-serial": "^0.2.5",
+    "leaflet": "^1.9.4"
   }
 }

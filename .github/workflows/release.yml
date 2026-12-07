@@ -64,7 +64,7 @@ jobs:
             "release_url": "https://github.com/${{ github.repository }}/releases/tag/${TAG}"
           }
           JSON
-          cp web/config/dist/thinkkira-gat-loader.js web/config/dist/thinkkira-gat-loader.css web/config/dist/thinkkira-gat-designer.js web/config/dist/thinkkira-gat-designer.html web/config/dist/thinkkira-gat-config.js web/config/dist/thinkkira-gat-config.css dist/
+          cp web/config/dist/thinkkira-gat-loader.js web/config/dist/thinkkira-gat-loader.css web/config/dist/thinkkira-gat-designer.js web/config/dist/thinkkira-gat-designer.html web/config/dist/thinkkira-gat-config.js web/config/dist/thinkkira-gat-config.css web/config/dist/thinkkira-gat-map.js dist/
           (cd web && zip -r ../dist/thinkkira-gat-web.zip . -x "*/node_modules/*")
           ls -la dist
       - name: GitHub-Release anlegen

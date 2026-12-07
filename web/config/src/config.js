@@ -216,7 +216,7 @@ function shortTitle(m) {
 }
 function mapPicker() {
   loadMapList();
-  const room = state.mapInfo?.storage ? state.mapInfo.storage - 4096 : 1020 * 1024;
+  const room = state.mapInfo?.storage ? state.mapInfo.storage - 4096 : 892 * 1024;
   const list = (state.mapList || FALLBACK_MAPS).filter((m) => !m.bytes || m.bytes <= room);
   if (!list.length) return el("div", { class: "small text-muted mb-2" }, "Keine passende Karte im Verzeichnis.");
   const here = mapForPosition(list);
