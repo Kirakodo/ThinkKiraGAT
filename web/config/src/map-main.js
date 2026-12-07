@@ -33,6 +33,8 @@ const link = new KiraLink(onDeviceText, (text, ok) => {
   trackBuf = null; // Verbindung neu/weg: eine laufende Abfrage ist hinfällig
   bulk = null;
   live.wpImport = false;
+  live.old = false;
+  live.oldVersion = null;
   if (!ok) stopPos();
   drawNodes();
   if (ok) ["get", "wpl"].forEach((c) => link.send(c));
@@ -55,13 +57,30 @@ function onDeviceText(text) {
   else if (f[0] === "t") return onTrackChunk(text.slice(2));
   else if (f[0] === "tk") return onTrackList(f);
   else if (f[0] === "P") return onPos(f);
-  else if (f[0] === "k") {
+  else if (f[0] === "k" && live.old && f[1] === "end") {
+    live.oldVersion = f[2]; // Antwort auf kget: Version der alten Firmware
+    msg(oldText(), true);
+  } else if (f[0] === "k") {
     mapper.onText(text);
     return;
   }
   else if (f[0] === "R") return onRouteText(f);
   else if (f[0] === "err" && f[1]?.startsWith("Karte") && off.up) return void mapper.onText(text);
-  else if (f[0] === "err") {
+  else if (f[0] === "err" && f[1] === "unbekannter Befehl" && !live.version) {
+    // Gerät mit Firmware vor 0.8.0: kennt die Karten-Befehle nicht. Alles Laufende abbrechen, Version über kget erfragen.
+    if (!live.old) {
+      live.old = true;
+      bulk = null;
+      trackBuf = null;
+      clearTimeout(trackTimer);
+      live.wpImport = false;
+      live.uploading = false;
+      routeBusy = false;
+      routeQueue = [];
+      link.send("kget");
+      msg(oldText(), true);
+    }
+  } else if (f[0] === "err") {
     routeBusy = false;
     routeQueue = [];
     msg("Gerät meldet: " + f[1], true);
@@ -861,7 +880,13 @@ const trackLabel = (t) =>
 function deviceTracksBox() {
   if (!multiTracks()) return null;
   if (!devTracks) return el("div", { class: "mt-2" }, button("Liste vom Gerät holen", "fa-list", "outline-primary", requestTrackList));
-  if (!devTracks.length) return el("div", { class: "form-text mt-2" }, "Im Gerät sind keine Tracks gespeichert.");
+  // Aufzeichnung am Gerät starten/beenden (ThinkKiraGAT: tron/troff, Antwort ist die Track-Liste)
+  const running = devTracks.some((t) => t.running);
+  const rec = button(running ? "Aufzeichnung am Gerät beenden" : "Aufzeichnung am Gerät starten", running ? "fa-stop" : "fa-circle", running ? "outline-danger" : "outline-success", () => {
+    devTrackBuf = [];
+    link.send(running ? "troff" : "tron");
+  });
+  if (!devTracks.length) return el("div", { class: "mt-2" }, el("div", { class: "form-text" }, "Im Gerät sind keine Tracks gespeichert."), rec);
   const sel = el("select", { class: "form-select form-select-sm", "aria-label": "Track im Gerät", onchange: (e) => (devTrackPick = +e.target.value) });
   for (const t of devTracks) sel.append(el("option", { value: String(t.id) }, trackLabel(t)));
   sel.value = String(devTrackPick);
@@ -879,6 +904,7 @@ function deviceTracksBox() {
     button("Alle im Gerät löschen", "fa-trash", "outline-danger", () => {
       if (confirm(`Alle Tracks im Gerät löschen (${devTracks.length})? Das lässt sich nicht rückgängig machen. Hier im Browser bleiben sie erhalten.`)) link.send("trc");
     }),
+    rec,
   );
 }
 
@@ -1354,9 +1380,13 @@ const button = (text, ic, kind, onclick, disabled = false) =>
   el("button", { type: "button", class: "btn btn-sm btn-" + kind + " me-2 mt-2", onclick, disabled: disabled ? "" : null }, el("i", { class: "fas " + ic + " me-1" }), text);
 
 // Bereich „Im Gerät“ (nur verbunden): überall gleiche Knöpfe „Vom Gerät holen“, „Ins Gerät laden“, „Im Gerät löschen“
+const oldText = () =>
+  `Auf dem Gerät läuft noch ThinkKiraGAT ${live.oldVersion ?? "(ältere Version)"}. Karte & Wegpunkte braucht ThinkKiraGAT ab 0.8.0: bitte im Loader die neueste Firmware aufspielen und danach neu verbinden.`;
+const oldBox = () => el("div", { class: "alert alert-warning small mt-2 mb-0" }, oldText());
 const busyNow = () => live.uploading || routeBusy || trackBuf !== null || !!bulk;
 function devRow(...buttons) {
   if (!link.connected) return el("div", { class: "form-text mt-2" }, "Zum Austausch mit dem Gerät oben verbinden.");
+  if (live.old) return oldBox();
   return el("div", { class: "mt-2 pt-1 border-top" }, el("div", { class: "small fw-semibold mt-1" }, "Im Gerät"), ...buttons.filter(Boolean));
 }
 function wpFromDevice() {
@@ -1462,7 +1492,7 @@ function deviceBar_() {
     disconnect: () => link.disconnect(),
     onError: (t) => msg(t, true),
     hint: "Optional: Gerät per USB oder Bluetooth verbinden, um Wegpunkte, Routen, Tracks und die Offline-Karte auszutauschen.",
-    panel: [
+    panel: live.old ? [oldBox()] : [
       barButton(trackBuf !== null || live.wpImport ? "Wird gelesen …" : "Alles vom Gerät holen", "fa-download", "outline-primary", downloadAll, busy, "Wegpunkte, Routen und Track vom Gerät holen"),
       barButton(live.uploading || routeBusy ? "Lädt …" : "Alles ins Gerät laden", "fa-upload", "primary", uploadAll, busy || (!wps.length && !routes.some((r) => r.pts.length)), "Wegpunkte und Routen aufs Gerät laden"),
       barButton("Alles im Gerät löschen", "fa-trash", "outline-danger", deleteAll, busy, "Wegpunkte, Routen und Track im Gerät löschen"),

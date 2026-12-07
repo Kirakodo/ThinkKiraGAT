@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "build": "vite build -c vite.loader.config.js && vite build -c vite.designer.config.js && vite build -c vite.config.config.js && vite build -c vite.map.config.js && node tools/offline-html.mjs",
-    "dev": "vite"
+    "dev": "vite",
+    "test:browser": "TK_TEST_OUT=${TK_TEST_OUT:-/tmp/tk-gat-test} vite build -c test/vite.test.config.js"
   },
   "license": "GPL-3.0-only",
   "devDependencies": {
