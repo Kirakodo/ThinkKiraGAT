@@ -36,6 +36,7 @@
 
 namespace ThinkKira
 {
+void setupCmd(); // KiraCmd.cpp
 
 static const char *L(const char *de, const char *en)
 {
@@ -1452,6 +1453,7 @@ void setupShell(uint8_t i2cAddress, int oledType)
     if (!kiraMessages)
         kiraMessages = new KiraMessageModule();
     navBegin();
+    setupCmd();
     if (!shell && i2cAddress)
         shell = new Shell(i2cAddress, oledType);
 }

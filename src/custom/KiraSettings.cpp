@@ -15,11 +15,11 @@ static Settings current;
 static bool loaded = false;
 static const char *PATH = "/kira/settings.txt";
 
-static void parseLine(char *s)
+static bool parseLine(char *s)
 {
     char *eq = strchr(s, '=');
     if (!eq)
-        return;
+        return false;
     *eq = 0;
     const char *key = s, *val = eq + 1;
     if (!strcmp(key, "radio"))
@@ -49,6 +49,9 @@ static void parseLine(char *s)
             current.alarmDays = d & 0x7F;
         }
     }
+    else
+        return false;
+    return true;
 }
 
 Settings &settings()
@@ -86,6 +89,24 @@ Settings &settings()
     return current;
 }
 
+void settingsText(char *out, size_t n)
+{
+    Settings &s = settings();
+    snprintf(out, n,
+             "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n",
+             s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
+             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays);
+}
+
+bool setSetting(const char *key, const char *val)
+{
+    settings();
+    char b[220];
+    if (snprintf(b, sizeof(b), "%s=%s", key, val) >= (int)sizeof(b))
+        return false;
+    return parseLine(b);
+}
+
 bool saveSettings()
 {
 #ifdef FSCom
@@ -96,10 +117,9 @@ bool saveSettings()
     File f = FSCom.open(PATH, FILE_O_WRITE);
     if (!f)
         return false;
-    f.printf("radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\n", s.radioMode == RADIO_KIRA ? "kira" : "meshtastic",
-             s.lang ? "en" : "de", s.lightOff, s.beep, s.replies);
-    f.printf("soskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n", s.sosKey, s.sosText, s.leds, s.profile, s.alarmOn,
-             s.alarmH * 100 + s.alarmM, s.alarmDays);
+    char t[400];
+    settingsText(t, sizeof(t));
+    f.print(t);
     f.flush();
     f.close();
     return true;

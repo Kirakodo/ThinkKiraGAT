@@ -1,6 +1,7 @@
 // ThinkKira GAT – eigene Einstellungen (LittleFS /kira/settings.txt, Zeilen "schluessel=wert"), Aufbau wie ThinkKiraM5.
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 
 namespace ThinkKira
@@ -32,6 +33,8 @@ struct Settings {
 
 Settings &settings(); // lädt beim ersten Aufruf
 bool saveSettings();
+void settingsText(char *out, size_t n);           // alle Einstellungen als "schluessel=wert"-Zeilen
+bool setSetting(const char *key, const char *val); // false = unbekannt (ohne Speichern)
 bool setReplies(const char *replies);
 uint32_t lightOffMs(); // 0 = nie
 const char *radioModeName(RadioMode m);

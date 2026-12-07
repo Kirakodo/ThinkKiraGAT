@@ -30,10 +30,12 @@ const state = {
   messages: [],
   unread: 0,
   msgTo: "ch:0",
-  page: "device",
+  page: "kira",
   dirty: false,
   lastFrame: 0,
+  kira: null, // Einstellungen der Kira-Oberfläche (Befehlskanal Port 287)
 };
+const KIRA_PORT = 287;
 let root;
 
 // ---------- Verbindung ----------
@@ -76,7 +78,13 @@ async function connect(kind) {
       if (n) n.position = p.data;
       renderSoon();
     });
+    device.events.onMeshPacket.subscribe((p) => {
+      const v = p.payloadVariant?.case === "decoded" ? p.payloadVariant.value : null;
+      if (!v || v.portnum !== KIRA_PORT) return;
+      kiraLine(new TextDecoder().decode(v.payload));
+    });
     await device.configure();
+    setTimeout(() => state.device === device && kiraSend("kget"), 1500);
     // Uhr des Geräts nach dem PC stellen (das GAT hat keine Funkuhr)
     device.setTime?.(Math.floor(Date.now() / 1000))?.catch?.(() => {});
   } catch (e) {
@@ -141,6 +149,25 @@ function renderSoon() {
   }, 200);
 }
 const toast = (t, bad = false) => showMsg(t, bad);
+
+// ---------- Kira-Oberfläche (Port 287) ----------
+let kiraBuf = {};
+function kiraLine(t) {
+  if (t.startsWith("k|end|")) {
+    state.kira = { ...kiraBuf, version: t.slice(6) };
+    kiraBuf = {};
+    renderSoon();
+  } else if (t.startsWith("k|ok|")) {
+    toast("Gespeichert: " + (KIRA_NAMES[t.slice(5)] ?? t.slice(5)));
+  } else if (t.startsWith("k|")) {
+    const i = t.indexOf("=");
+    if (i > 2) kiraBuf[t.slice(2, i)] = t.slice(i + 1);
+  } else if (t.startsWith("err|")) toast("Gerät: " + t.slice(4), true);
+}
+function kiraSend(text) {
+  return state.device?.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
+}
+const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker" };
 
 // ---------- Speichern ----------
 async function withEdit(fn) {
@@ -243,6 +270,7 @@ const HINTS = {
 };
 
 const PAGES = [
+  { id: "kira", title: "ThinkKira", ic: "fa-sliders-h" },
   { id: "device", title: "Gerät", ic: "fa-microchip" },
   { id: "messages", title: "Nachrichten", ic: "fa-envelope" },
   { id: "nodes", title: "Knoten", ic: "fa-users" },
@@ -254,7 +282,6 @@ const PAGES = [
   { id: "cfg:display", title: "Anzeige", ic: "fa-tv" },
   { id: "cfg:security", title: "Sicherheit", ic: "fa-lock" },
   { id: "modules", title: "Module", ic: "fa-puzzle-piece" },
-  { id: "canned", title: "Schnellantworten", ic: "fa-reply" },
   { id: "system", title: "System", ic: "fa-cog" },
 ];
 
@@ -322,33 +349,60 @@ function pageModules() {
   return grid(...boxes);
 }
 
-function pageCanned() {
-  let initial = "";
-  try {
-    initial = (JSON.parse(localStorage.getItem("thinkkira-gat-design"))?.replies ?? []).join("\n");
-  } catch {}
-  const ta = el("textarea", { rows: "9", class: "form-control form-control-sm", placeholder: "Eine Nachricht pro Zeile, z. B.\nOK\nBin unterwegs\nBrauche Hilfe" }, initial);
-  const count = el("div", { class: "form-text" });
-  const upd = () => (count.textContent = `${ta.value.split("\n").map((s) => s.trim()).filter(Boolean).join("|").length} von 200 Zeichen`);
-  ta.addEventListener("input", upd);
-  upd();
+function pageKira() {
+  const k = state.kira;
+  if (!k)
+    return grid(group("ThinkKira", el("div", { class: "text-muted small" }, "Einstellungen werden geladen … (ab Firmware 0.5.0)"), btn("Neu laden", () => kiraSend("kget"), "outline-secondary", "fa-sync")));
+  const f = { ...k };
+  const sel = (key, opts) => {
+    const s = el("select", { class: "form-select form-select-sm", onchange: (e) => (f[key] = e.target.value) });
+    for (const [v, t] of opts) s.append(el("option", { value: v, selected: String(f[key]) === String(v) ? "" : null }, t));
+    return s;
+  };
+  const row = (label, input) => el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, label), input);
+  const txt = (key, max) => el("input", { class: "form-control form-control-sm", maxlength: String(max), value: f[key] ?? "", oninput: (e) => (f[key] = e.target.value.replace(/[|\n]/g, "")) });
+  const [aOn, aHm, aDays] = (f.alarm ?? "0,700,31").split(",").map(Number);
+  const alarmOn = el("input", { type: "checkbox", class: "form-check-input me-1", checked: aOn ? "" : null });
+  const alarmTime = el("input", { type: "time", class: "form-control form-control-sm", value: String(Math.floor(aHm / 100)).padStart(2, "0") + ":" + String(aHm % 100).padStart(2, "0") });
+  const alarmDays = sel("_days", [[31, "Mo–Fr"], [127, "täglich"], [96, "Sa+So"], [0, "einmalig"]]);
+  f._days = [31, 127, 96, 0].includes(aDays) ? aDays : 31;
+  alarmDays.value = String(f._days);
+  const replies = el("textarea", { rows: "8", class: "form-control form-control-sm" }, (f.replies ?? "").split(";").join("\n"));
+  const save = async () => {
+    f.replies = replies.value.split("\n").map((x) => x.trim().replace(/[;|]/g, ",")).filter(Boolean).join(";");
+    if (f.replies.length > 169) return toast("Schnellantworten: zusammen höchstens 169 Zeichen.", true);
+    const [h, m] = alarmTime.value.split(":").map(Number);
+    f.alarm = `${alarmOn.checked ? 1 : 0},${(h || 0) * 100 + (m || 0)},${f._days}`;
+    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio"].filter((x) => String(f[x]) !== String(k[x]));
+    if (!keys.length) return toast("Keine Änderungen.");
+    for (const x of keys) {
+      await kiraSend(`kset|${x}=${f[x]}`);
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    state.kira = { ...k, ...Object.fromEntries(keys.map((x) => [x, String(f[x])])) };
+    if (keys.includes("radio") || keys.includes("profile")) watchReboot(state.device);
+  };
   return grid(
     group(
-      "Schnellantworten",
-      hint("Eine Nachricht pro Zeile. Am Gerät im Nachrichtenfeld mit dem Steuerkreuz wählen. Vorbelegt mit den Antworten aus dem Designer (falls vorhanden)."),
-      ta,
-      count,
-      btn(
-        "Speichern",
-        () => {
-          const text = ta.value.split("\n").map((s) => s.trim().replace(/\|/g, "/")).filter(Boolean).join("|");
-          if (text.length > 200) return toast("Zusammen höchstens 200 Zeichen.", true);
-          withEdit((d) => d.setCannedMessages(create(P.CannedMessages.CannedMessageModuleConfigSchema, { messages: text })));
-        },
-        "primary",
-        "fa-save",
-      ),
+      "Bedienung",
+      hint("Einstellungen der ThinkKira-Oberfläche am Gerät (Firmware " + (k.version ?? "?") + ")."),
+      row("Funk (Gerät startet neu)", sel("radio", [["kira", "Kira-Funk (wie ThinkKiraM5/ThinkKiraSX)"], ["meshtastic", "Meshtastic"]])),
+      row("Sprache", sel("lang", [["de", "Deutsch"], ["en", "English"]])),
+      row("Anzeige aus nach", sel("lightoff", [[0, "15 s"], [1, "30 s"], [2, "1 min"], [3, "5 min"], [4, "nie"]])),
+      row("Töne", sel("beep", [[1, "an"], [0, "aus"]])),
+      row("LED-Hinweise (blau)", sel("leds", [[1, "an"], [0, "aus"]])),
+      row("Energie", sel("profile", [[255, "Eigene Einstellungen"], [0, "Wandern (GPS 30 s)"], [1, "Basis (GPS 5 min)"], [2, "Nur Nachrichten (GPS aus)"], [3, "Maximal sparen (GPS und Bluetooth aus)"]])),
     ),
+    group(
+      "SOS und Wecker",
+      row("SOS-Taste (lang drücken, 5 s Countdown)", sel("soskey", [[1, "# lang"], [2, "* lang"], [3, "0 lang"], [0, "aus"]])),
+      row("SOS-Text", txt("sostext", 40)),
+      el("div", { class: "form-check mb-1" }, el("label", { class: "form-check-label small" }, alarmOn, "Wecker an")),
+      row("Weckzeit", alarmTime),
+      row("Tage", alarmDays),
+    ),
+    group("Schnellantworten", hint("Eine Antwort pro Zeile, zusammen höchstens 169 Zeichen. Am Gerät: Nachrichten → Mitte."), replies,
+      btn("Alles speichern", save, "primary", "fa-save"), btn("Neu laden", () => kiraSend("kget"), "outline-secondary", "fa-sync")),
   );
 }
 
@@ -500,7 +554,7 @@ function pageContent() {
   if (p === "channels") return pageChannels();
   if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)));
   if (p === "modules") return pageModules();
-  if (p === "canned") return pageCanned();
+  if (p === "kira") return pageKira();
   if (p === "system") return pageSystem();
   return null;
 }
