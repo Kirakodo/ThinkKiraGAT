@@ -6,6 +6,8 @@
 #include "GPSStatus.h"
 #include "KiraMessages.h"
 #include "KiraNav.h"
+#include "KiraPower.h"
+#include "modules/PositionModule.h"
 #include "WaypointStore.h"
 #include "KiraSettings.h"
 #include "MeshService.h"
@@ -113,13 +115,18 @@ class Shell : private concurrency::OSThread
         if (inputBroker)
             inputObserver.observe(inputBroker);
         bootUntil = millis() + 2000; // Startbild wie ThinkKiraSX
+#ifdef LED_BLUE
+        pinMode(LED_BLUE, OUTPUT);
+        setLed(false);
+#endif
         draw();
     }
 
   private:
     enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
-    enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE };
+    enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
+                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN };
 
     OLEDDisplay *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -134,6 +141,19 @@ class Shell : private concurrency::OSThread
     char toast[48] = {0};
     uint32_t bootUntil = 0;
     bool offScreen = false;
+    // SOS (eigenes): Countdown, dann alle 30 s senden
+    enum SosState : uint8_t { SOS_OFF, SOS_COUNT, SOS_ON };
+    SosState sos = SOS_OFF;
+    uint32_t sosStart = 0, sosLast = 0;
+    uint16_t sosCount = 0, sosSeen = 0;
+    uint32_t sosInFrom = 0;
+    // Wecker
+    bool alarmRing = false;
+    uint32_t alarmStart = 0, alarmBeep = 0, alarmMinute = 0;
+    // LED und Schreib-Zweck
+    uint32_t ledFlashUntil = 0;
+    int ledState = -1;
+    bool editAlarm = false;
     uint32_t toastUntil = 0;
 
     // geöffnete Nachricht / Knoten
@@ -536,7 +556,7 @@ class Shell : private concurrency::OSThread
     void drawEdit()
     {
         disp->setFont(ArialMT_Plain_10);
-        std::string t = std::string(L("An ", "To ")) + nodeName(to);
+        std::string t = editAlarm ? std::string(L("Weckzeit HHMM", "Alarm HHMM")) : std::string(L("An ", "To ")) + nodeName(to);
         strFit(0, 0, t, 90);
         static const char *const modes[] = {"abc", "Abc", "ABC", "123"};
         disp->setTextAlignment(TEXT_ALIGN_RIGHT);
@@ -582,6 +602,21 @@ class Shell : private concurrency::OSThread
         disp->setFont(ArialMT_Plain_10);
         if (bootUntil && millis() < bootUntil) {
             bigCentered("ThinkKira GAT", "v" THINKKIRA_GAT_VERSION);
+        } else if (alarmRing) {
+            char b[24];
+            snprintf(b, sizeof(b), "%02u:%02u", settings().alarmH, settings().alarmM);
+            bigCentered(L("Wecker", "Alarm"), b);
+            disp->drawString(64 - disp->getStringWidth(L("Taste = aus", "Key = off")) / 2, 50, L("Taste = aus", "Key = off"));
+        } else if (sos != SOS_OFF && view != V_MENU) {
+            char b[40];
+            if (sos == SOS_COUNT) {
+                uint32_t left = (5000 - std::min<uint32_t>(5000, millis() - sosStart) + 999) / 1000;
+                snprintf(b, sizeof(b), L("SOS in %lu s", "SOS in %lu s"), (unsigned long)left);
+                bigCentered(b, L("Taste = Abbruch", "Key = cancel"));
+            } else {
+                snprintf(b, sizeof(b), L("%u\xC3\x97 gesendet  Mitte = Men\xC3\xBC", "sent %u\xC3\x97  Center = menu"), sosCount);
+                bigCentered(L("SOS aktiv", "SOS active"), b);
+            }
         } else if (offScreen) {
             bigCentered(L("Aus", "Off"), L("Taste drücken = an", "Press button = on"));
         } else if (toastUntil && millis() < toastUntil) { // Hinweis groß in der Mitte wie ThinkKiraSX
@@ -662,6 +697,15 @@ class Shell : private concurrency::OSThread
         items.push_back(L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"));
         openMenu(M_REPLY, L("Antwort w\xC3\xA4hlen", "Choose reply"), items, back);
     }
+    static const char *daysName(uint8_t d)
+    {
+        return d == 0x1F ? L("Mo-Fr", "Mon-Fri") : d == 0x7F ? L("t\xC3\xA4glich", "daily") : d == 0x60 ? L("Sa+So", "Sat+Sun") : d == 0 ? L("einmalig", "once") : L("eigene", "custom");
+    }
+    static const char *sosKeyName(uint8_t k)
+    {
+        static const char *const n[] = {"-", "# lang", "* lang", "0 lang"};
+        return k == 0 ? L("aus", "off") : n[k % 4];
+    }
     void statusItems(std::vector<std::string> &items)
     {
         char b[48];
@@ -682,69 +726,40 @@ class Shell : private concurrency::OSThread
         items.push_back(b);
         snprintf(b, sizeof(b), "%s: %s", L("T\xC3\xB6ne", "Sounds"), settings().beep ? L("an", "on") : L("aus", "off"));
         items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("Energie", "Power"), profileName(currentProfile()));
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("SOS-Taste", "SOS key"), sosKeyName(settings().sosKey));
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("LED-Hinweise", "LED hints"), settings().leds ? L("an", "on") : L("aus", "off"));
+        items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("Wecker", "Alarm"), alarmText().c_str());
+        items.push_back(b);
         snprintf(b, sizeof(b), "%s", L("Neustart / Aus", "Restart / Off"));
         items.push_back(b);
     }
-    std::string backItem() { return L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"); }
-    void openNavMenu()
+    std::string alarmText()
     {
-        std::vector<std::string> it = {L("Wegpunkt als Ziel", "Go to waypoint"), L("Knoten als Ziel", "Go to node"),
-                                       L("Wegpunkt hier speichern", "Save waypoint here"), L("Wegpunkt l\xC3\xB6schen", "Delete waypoint")};
-        if (navTarget().kind != TARGET_NONE)
-            it.push_back(L("Ziel aufheben", "Clear target"));
-        it.push_back(backItem());
-        openMenu(M_NAV, "Navi", it, V_PAGE);
+        if (!settings().alarmOn)
+            return L("aus", "off");
+        char b[32];
+        snprintf(b, sizeof(b), "%02u:%02u %s", settings().alarmH, settings().alarmM, daysName(settings().alarmDays));
+        return b;
     }
-    // Wegpunkte, nächster zuerst
-    void openWaypoints(MenuId id)
+    void openAlarm()
     {
-        std::vector<std::pair<float, const StoredWaypoint *>> v;
-        for (const auto &w : waypointStore.getWaypoints())
-            v.push_back({distanceTo(w.waypoint.latitude_i, w.waypoint.longitude_i), &w});
-        std::sort(v.begin(), v.end(), [](const std::pair<float, const StoredWaypoint *> &a, const std::pair<float, const StoredWaypoint *> &b) {
-            return (a.first < 0 ? 1e12f : a.first) < (b.first < 0 ? 1e12f : b.first);
-        });
-        std::vector<std::string> it;
-        std::vector<uint32_t> ids;
-        for (auto &e : v) {
-            it.push_back(std::string(e.second->waypoint.name[0] ? e.second->waypoint.name : "?") + "  " + formatDistance(e.first));
-            ids.push_back(e.second->waypoint.id);
-        }
-        if (it.empty()) {
-            showToast(L("Keine Wegpunkte", "No waypoints"));
-            return;
-        }
-        it.push_back(backItem());
-        openMenu(id, id == M_WP_GO ? L("Ziel w\xC3\xA4hlen", "Choose target") : L("L\xC3\xB6schen", "Delete"), it, V_PAGE);
-        menuIds = ids;
+        char t[24];
+        snprintf(t, sizeof(t), "%s: %02u:%02u", L("Zeit", "Time"), settings().alarmH, settings().alarmM);
+        std::vector<std::string> it = {std::string(L("Wecker: ", "Alarm: ")) + (settings().alarmOn ? L("an", "on") : L("aus", "off")), t,
+                                       std::string(L("Tage: ", "Days: ")) + daysName(settings().alarmDays), backItem()};
+        int keep = menuId == M_ALARM ? menuSel : 0;
+        openMenu(M_ALARM, L("Wecker", "Alarm"), it, V_PAGE);
+        menuSel = keep;
     }
-    void openNodeTargets()
+    void reopenSettings(int idx)
     {
-        std::vector<std::string> it;
-        std::vector<uint32_t> ids;
-        for (auto *n : nodes()) {
-            meshtastic_PositionLite pos;
-            if (!nodeDB->copyNodePosition(n->num, pos) || (!pos.latitude_i && !pos.longitude_i))
-                continue;
-            it.push_back(std::string(n->long_name[0] ? n->long_name : n->short_name) + "  " +
-                         formatDistance(distanceTo(pos.latitude_i, pos.longitude_i)));
-            ids.push_back(n->num);
-        }
-        if (it.empty()) {
-            showToast(L("Kein Knoten mit Position", "No node with position"));
-            return;
-        }
-        it.push_back(backItem());
-        openMenu(M_NODE_GO, L("Ziel w\xC3\xA4hlen", "Choose target"), it, V_PAGE);
-        menuIds = ids;
-    }
-    void goNav(const char *what)
-    {
-        page = P_NAV;
-        view = V_PAGE;
-        char b[48];
-        snprintf(b, sizeof(b), "%s %s", L("Ziel:", "Target:"), what);
-        showToast(b);
+        menuId = M_SET;
+        menuSel = idx;
+        openSettings();
     }
     void openSettings()
     {
@@ -760,6 +775,7 @@ class Shell : private concurrency::OSThread
         text[0] = 0;
         t9Key = -1;
         caseMode = 1;
+        editAlarm = false;
         editBack = back;
         view = V_EDIT;
     }
@@ -827,6 +843,66 @@ class Shell : private concurrency::OSThread
                 showToast(L("Gel\xC3\xB6scht", "Deleted"));
             }
             return;
+        case M_PROFILE:
+            if (i < PROF_COUNT) {
+                if (applyProfile(i)) {
+                    showToast(L("Neustart ...", "Restarting ..."), 5000);
+                    rebootAtMsec = millis() + 1500;
+                    view = V_PAGE;
+                    return;
+                }
+            }
+            reopenSettings(5);
+            return;
+        case M_SOSKEY:
+            settings().sosKey = i < 3 ? i + 1 : SOS_KEY_OFF;
+            saveSettings();
+            reopenSettings(6);
+            return;
+        case M_ALARM:
+            if (i == 0) {
+                settings().alarmOn = !settings().alarmOn;
+                saveSettings();
+                openAlarm();
+            } else if (i == 1) {
+                startEdit(V_PAGE);
+                editAlarm = true;
+                caseMode = 3;
+                snprintf(text, sizeof(text), "%02u%02u", settings().alarmH, settings().alarmM);
+            } else if (i == 2) {
+                openMenu(M_ALARM_DAYS, L("Tage", "Days"), {daysName(0x1F), daysName(0x7F), daysName(0x60), daysName(0)}, V_PAGE);
+            } else
+                reopenSettings(8);
+            return;
+        case M_ALARM_DAYS: {
+            static const uint8_t d[] = {0x1F, 0x7F, 0x60, 0};
+            settings().alarmDays = d[i % 4];
+            saveSettings();
+            menuId = M_ALARM;
+            menuSel = 2;
+            openAlarm();
+            return;
+        }
+        case M_SOS:
+            view = V_PAGE;
+            if (i == 0)
+                stopSos();
+            return;
+        case M_SOS_IN: {
+            const KiraMessageModule::Sos &so = kiraMessages->sos();
+            if (i == 0) {
+                std::string n = "SOS " + nodeName(sosInFrom);
+                if (so.lat || so.lon)
+                    navSetPoint(n.c_str(), so.lat, so.lon);
+                else
+                    navSetNode(sosInFrom);
+                goNav(n.c_str());
+            } else if (i == 1)
+                openReply(sosInFrom, 0, V_PAGE);
+            else
+                view = V_PAGE;
+            return;
+        }
         case M_NODE:
             if (i == 0)
                 openReply(nodeNum, 0, V_NODE);
@@ -874,7 +950,7 @@ class Shell : private concurrency::OSThread
     }
     void statusSelect()
     {
-        if (menuSel >= 6) { // Zurück
+        if (menuSel >= 10) { // Zurück
             view = V_PAGE;
             return;
         }
@@ -896,9 +972,107 @@ class Shell : private concurrency::OSThread
             saveSettings();
             openSettings();
             break;
-        case 5:
+        case 5: {
+            std::vector<std::string> it;
+            for (int p = 0; p < PROF_COUNT; p++)
+                it.push_back(profileName(p));
+            it.push_back(backItem());
+            openMenu(M_PROFILE, L("Energie", "Power"), it, V_PAGE);
+            menuSel = currentProfile() < PROF_COUNT ? currentProfile() : 0;
+            break;
+        }
+        case 6:
+            openMenu(M_SOSKEY, L("SOS-Taste", "SOS key"), {sosKeyName(1), sosKeyName(2), sosKeyName(3), sosKeyName(0)}, V_PAGE);
+            menuSel = settings().sosKey ? settings().sosKey - 1 : 3;
+            break;
+        case 7:
+            settings().leds = !settings().leds;
+            saveSettings();
+            reopenSettings(7);
+            break;
+        case 8:
+            menuId = M_SET;
+            openAlarm();
+            break;
+        case 9:
             openMenu(M_POWER, L("Neustart / Aus", "Restart / Off"), {L("Neu starten", "Restart"), L("Ausschalten", "Shut down"), L("Abbrechen", "Cancel")}, V_PAGE);
             break;
+        }
+    }
+
+    void sendSos()
+    {
+        char t[160];
+        if (localPosition.latitude_i || localPosition.longitude_i)
+            snprintf(t, sizeof(t), "%s bei %.5f, %.5f (https://osm.org/?mlat=%.5f&mlon=%.5f)", settings().sosText,
+                     localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7, localPosition.latitude_i * 1e-7,
+                     localPosition.longitude_i * 1e-7);
+        else
+            snprintf(t, sizeof(t), "%s - Position unbekannt (kein GPS)", settings().sosText);
+        if (kiraMessages)
+            kiraMessages->send(t, NODENUM_BROADCAST, 0);
+        if (positionModule)
+            positionModule->sendOurPosition();
+        sosLast = millis();
+        sosCount++;
+        playLongBeep();
+    }
+    void stopSos()
+    {
+        sos = SOS_OFF;
+        if (kiraMessages)
+            kiraMessages->send("SOS beendet - alles in Ordnung.", NODENUM_BROADCAST, 0);
+        showToast(L("SOS beendet", "SOS stopped"));
+    }
+    void setLed(bool v)
+    {
+#ifdef LED_BLUE
+        if ((int)v != ledState) {
+            ledState = v;
+            digitalWrite(LED_BLUE, v ? LED_STATE_ON : !LED_STATE_ON);
+        }
+#endif
+    }
+    void ledTick(uint32_t now)
+    {
+        bool sosIn = kiraMessages && kiraMessages->sos().active && now - kiraMessages->sos().atMs < 30 * 60 * 1000UL;
+        bool blink = sos != SOS_OFF || sosIn || alarmRing;
+        uint32_t ph = now % 2000;
+        bool v = settings().leds && (now < ledFlashUntil || (blink && (ph < 100 || (ph >= 250 && ph < 350))));
+        setLed(v);
+    }
+    void checkAlarm(uint32_t now)
+    {
+        if (alarmRing) {
+            if (now - alarmBeep > 1500) {
+                alarmBeep = now;
+                playLongBeep();
+            }
+            if (now - alarmStart > 120000)
+                alarmRing = false;
+            return;
+        }
+        if (!settings().alarmOn)
+            return;
+        uint32_t t = getValidTime(RTCQualityDevice);
+        if (!t || t / 60 == alarmMinute)
+            return;
+        time_t tt = t;
+        struct tm tm;
+        localtime_r(&tt, &tm);
+        uint8_t d = settings().alarmDays;
+        if (tm.tm_hour != settings().alarmH || tm.tm_min != settings().alarmM || (d && !(d & (1 << ((tm.tm_wday + 6) % 7)))))
+            return;
+        alarmMinute = t / 60;
+        alarmRing = true;
+        alarmStart = alarmBeep = now;
+        lastInput = now;
+        setOn(true);
+        dirty = true;
+        playLongBeep();
+        if (!d) { // einmalig
+            settings().alarmOn = 0;
+            saveSettings();
         }
     }
 
@@ -962,6 +1136,27 @@ class Shell : private concurrency::OSThread
         input_broker_event ev = (input_broker_event)e->inputEvent;
         char c = (char)e->kbchar;
         dirty = true;
+        if (alarmRing) { // jede Taste stellt den Wecker ab
+            alarmRing = false;
+            return 0;
+        }
+        if (sos == SOS_COUNT) { // jede Taste bricht den Countdown ab
+            sos = SOS_OFF;
+            showToast(L("SOS abgebrochen", "SOS cancelled"));
+            return 0;
+        }
+        if (sos == SOS_ON && view != V_MENU && ev != INPUT_BROKER_NONE) {
+            openMenu(M_SOS, "SOS", {L("SOS beenden", "Stop SOS"), L("SOS weiter senden", "Keep sending")}, V_PAGE);
+            return 0;
+        }
+        // SOS-Taste (lang drücken), nicht beim Schreiben
+        static const char sosChar[] = {0, 'l', 'j', 'k'}; // # lang, * lang, 0 lang
+        if (view != V_EDIT && ev == INPUT_BROKER_ANYKEY && settings().sosKey && c == sosChar[settings().sosKey % 4]) {
+            sos = SOS_COUNT;
+            sosStart = millis();
+            view = V_PAGE;
+            return 0;
+        }
 
         if (view == V_EDIT) {
             int k = ev == INPUT_BROKER_ANYKEY ? keyIndex(c) : -1;
@@ -989,6 +1184,20 @@ class Shell : private concurrency::OSThread
             case INPUT_BROKER_SELECT:
             case INPUT_BROKER_SELECT_LONG:
                 commitT9();
+                if (editAlarm) { // Weckzeit HHMM
+                    int hm = atoi(text);
+                    if (strlen(text) == 4 && hm / 100 < 24 && hm % 100 < 60) {
+                        settings().alarmH = hm / 100;
+                        settings().alarmM = hm % 100;
+                        settings().alarmOn = 1;
+                        saveSettings();
+                        menuId = M_ALARM;
+                        menuSel = 1;
+                        openAlarm();
+                    } else
+                        showToast(L("Zeit als HHMM, z. B. 0645", "Time as HHMM, e.g. 0645"));
+                    break;
+                }
                 sendText(text);
                 view = editBack;
                 break;
@@ -1032,7 +1241,9 @@ class Shell : private concurrency::OSThread
             else if (down || (next && menuId == M_REPLY))
                 menuSel = (menuSel + 1) % (int)menuItems.size();
             else if (back || prev)
-                view = (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER) ? (openSettings(), V_MENU)
+                view = (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER || menuId == M_PROFILE ||
+                        menuId == M_SOSKEY || menuId == M_ALARM)
+                           ? (openSettings(), V_MENU)
                                                                                                           : menuBack;
             else if (ok)
                 menuSelect();
@@ -1110,6 +1321,7 @@ class Shell : private concurrency::OSThread
             char b[48];
             snprintf(b, sizeof(b), "%s %s", L("Neu von", "New from"), nodeName(m.from).c_str());
             showToast(b, 3000);
+            ledFlashUntil = now + 150;
             if (settings().beep)
                 playBeep();
             if (view == V_PAGE) { // wie ThinkKiraSX: Nachrichtenseite mit der neuesten zeigen
@@ -1132,6 +1344,37 @@ class Shell : private concurrency::OSThread
         }
         if (page == P_NAV && view == V_PAGE && on)
             navFastFor(60000); // GPS schnell, solange die Navi-Seite offen ist
+        // SOS: Countdown, dann senden und alle 30 s wiederholen
+        if (sos == SOS_COUNT) {
+            dirty = true;
+            lastInput = now;
+            if (now - sosStart >= 5000) {
+                sos = SOS_ON;
+                sosCount = 0;
+                sendSos();
+            } else if ((now - sosStart) / 1000 != (now - sosStart - 100) / 1000)
+                playBeep();
+        } else if (sos == SOS_ON) {
+            navFastFor(60000);
+            lastInput = now; // Anzeige bleibt an
+            if (now - sosLast >= 30000)
+                sendSos();
+        }
+        // SOS von einem anderen Gerät
+        if (kiraMessages && kiraMessages->sos().active && kiraMessages->sos().starts != sosSeen) {
+            sosSeen = kiraMessages->sos().starts;
+            sosInFrom = kiraMessages->sos().from;
+            lastInput = now;
+            setOn(true);
+            playLongBeep();
+            std::string title = "SOS " + nodeName(sosInFrom);
+            static char tbuf[40];
+            strncpy(tbuf, title.c_str(), sizeof(tbuf) - 1);
+            openMenu(M_SOS_IN, tbuf, {L("Hinf\xC3\xBChren", "Navigate"), L("Antworten", "Reply"), backItem()}, V_PAGE);
+            toastUntil = 0;
+        }
+        checkAlarm(now);
+        ledTick(now);
         uint32_t off = lightOffMs();
         if (on && off && now - lastInput > off)
             setOn(false);

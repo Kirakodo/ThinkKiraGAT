@@ -32,6 +32,7 @@ const NavInfo &navInfo();
 const Target &navTarget();
 void navSetWaypoint(uint32_t id);
 void navSetNode(uint32_t num);
+void navSetPoint(const char *name, int32_t lat, int32_t lon); // z. B. Position aus einem SOS
 void navClear();
 bool navArrived(); // einmal true nach Ankunft (Ziel ist dann weg)
 bool navAddHere(std::string &nameOut);

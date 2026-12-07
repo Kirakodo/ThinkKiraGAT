@@ -145,6 +145,19 @@ void navSetNode(uint32_t num)
     nav->tgt = t;
     nav->fastUntil = millis() + 60000;
 }
+void navSetPoint(const char *name, int32_t lat, int32_t lon)
+{
+    if (!nav || (!lat && !lon))
+        return;
+    Target t;
+    t.kind = TARGET_WAYPOINT;
+    t.id = 0;
+    t.lat = lat;
+    t.lon = lon;
+    strncpy(t.name, name, sizeof(t.name) - 1);
+    nav->tgt = t;
+    nav->fastUntil = millis() + 60000;
+}
 void navClear()
 {
     if (nav)

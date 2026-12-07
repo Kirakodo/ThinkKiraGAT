@@ -32,6 +32,23 @@ static void parseLine(char *s)
         current.beep = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "replies"))
         setReplies(val);
+    else if (!strcmp(key, "soskey"))
+        current.sosKey = (uint8_t)(atoi(val) % 4);
+    else if (!strcmp(key, "sostext") && strlen(val) < sizeof(current.sosText) && *val)
+        strcpy(current.sosText, val);
+    else if (!strcmp(key, "leds"))
+        current.leds = atoi(val) ? 1 : 0;
+    else if (!strcmp(key, "profile"))
+        current.profile = (uint8_t)atoi(val);
+    else if (!strcmp(key, "alarm")) { // an,HHMM,tage
+        int on = 0, hm = 700, d = 0x1F;
+        if (sscanf(val, "%d,%d,%d", &on, &hm, &d) == 3 && hm / 100 < 24 && hm % 100 < 60) {
+            current.alarmOn = on ? 1 : 0;
+            current.alarmH = hm / 100;
+            current.alarmM = hm % 100;
+            current.alarmDays = d & 0x7F;
+        }
+    }
 }
 
 Settings &settings()
@@ -81,6 +98,8 @@ bool saveSettings()
         return false;
     f.printf("radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\n", s.radioMode == RADIO_KIRA ? "kira" : "meshtastic",
              s.lang ? "en" : "de", s.lightOff, s.beep, s.replies);
+    f.printf("soskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n", s.sosKey, s.sosText, s.leds, s.profile, s.alarmOn,
+             s.alarmH * 100 + s.alarmM, s.alarmDays);
     f.flush();
     f.close();
     return true;

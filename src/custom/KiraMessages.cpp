@@ -6,6 +6,8 @@
 #include "RTC.h"
 #include "configuration.h"
 #include "main.h"
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace ThinkKira
@@ -47,7 +49,42 @@ ProcessMessage KiraMessageModule::handleReceived(const meshtastic_MeshPacket &mp
     add(m);
     unreadCount++;
     lastIn = millis();
+    checkSos(mp);
     return ProcessMessage::CONTINUE; // andere Module (App) bekommen die Nachricht auch
+}
+
+// SOS-Text wie ThinkKiraM5: "<Text> bei 52.40000, 13.00000 (https://osm.org/?mlat=52.40000&mlon=13.00000)" bzw.
+// "<Text> - Position unbekannt (kein GPS)"; Ende: "SOS beendet - alles in Ordnung."
+void KiraMessageModule::checkSos(const meshtastic_MeshPacket &mp)
+{
+    char t[sizeof(mp.decoded.payload.bytes) + 1];
+    memcpy(t, mp.decoded.payload.bytes, mp.decoded.payload.size);
+    t[mp.decoded.payload.size] = 0;
+    if (!strncmp(t, "SOS beendet", 11)) {
+        if (sosIn.from == mp.from)
+            sosIn.active = false;
+        return;
+    }
+    const char *u = strstr(t, " (https://osm.org/?mlat=");
+    bool noGps = !u && strstr(t, " - Position unbekannt (kein GPS)");
+    if (!u && !noGps)
+        return;
+    if (sosIn.from != mp.from || !sosIn.active) {
+        uint16_t n = sosIn.starts + 1;
+        sosIn = Sos();
+        sosIn.from = mp.from;
+        sosIn.active = true;
+        sosIn.starts = n;
+    }
+    sosIn.atMs = millis();
+    if (u) {
+        const char *lo = strstr(u, "&mlon=");
+        double la = atof(u + 24), ln = lo ? atof(lo + 6) : 0;
+        if (lo && (la || ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180) {
+            sosIn.lat = (int32_t)lround(la * 1e7);
+            sosIn.lon = (int32_t)lround(ln * 1e7);
+        }
+    }
 }
 
 bool KiraMessageModule::send(const char *text, uint32_t to, uint8_t channel)

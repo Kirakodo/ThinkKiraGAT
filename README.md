@@ -9,6 +9,8 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - Kira-Funk (wie ThinkKiraM5 und ThinkKiraSX) oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
 - Seiten Start, Nachrichten, Knoten, Navi, Status
 - Navigation zu Wegpunkten und Knoten (Pfeil, Entfernung, Ankunftston), Wegpunkte speichern
+- SOS: Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte (auch ThinkKiraM5) mit Alarm und „Hinführen“
+- Energieprofile (Wandern, Basis, Nur Nachrichten, Maximal sparen), Wecker, blaue LED bei Nachricht/SOS/Wecker
 - Nachrichten lesen, Schnellantworten, eigene Texte mit T9
 - Deutsch oder Englisch (am Gerät oder im Loader)
 - Update per USB (ohne Knopf) oder Bluetooth
