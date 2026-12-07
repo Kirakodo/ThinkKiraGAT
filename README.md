@@ -2,18 +2,19 @@
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.6.0.** Eigene Kira-Oberfläche mit Navigation, SOS und Wecker (Bedienung und Aussehen wie ThinkKiraSX), Meshtastic nur noch als Funk-Unterbau.
+> **Stand: v0.6.0 (7.12.2026).** Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
 
-## Was geht
+## Funktionen
 
-- Kira-Funk (wie ThinkKiraM5 und ThinkKiraSX) oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
-- Seiten Start, Nachrichten, Knoten, Navi, Status
-- Navigation zu Wegpunkten und Knoten (Pfeil, Entfernung, Ankunftston), Wegpunkte speichern
-- SOS: Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte (auch ThinkKiraM5) mit Alarm und „Hinführen“
-- Energieprofile (Wandern, Basis, Nur Nachrichten, Maximal sparen), Wecker, blaue LED bei Nachricht/SOS/Wecker
-- Nachrichten lesen, Schnellantworten, eigene Texte mit T9
-- Deutsch oder Englisch (am Gerät oder im Loader)
-- Update per USB (ohne Knopf) oder Bluetooth
+- **Funk:** Kira-Funk (wie ThinkKiraM5 und ThinkKiraSX) oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
+- **Seiten:** Start, Nachrichten, Knoten, Navi, Status. Reihenfolge, Startseite und Statuszeile im Designer einstellbar
+- **Nachrichten:** lesen, Schnellantworten, eigene Texte mit T9
+- **Knoten:** Liste mit Entfernung und Empfang, Knoten öffnen und hinführen
+- **Navi:** Pfeil, Entfernung, Ankunftston. Wegpunkte speichern und löschen, Richtung aus GPS
+- **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte (auch ThinkKiraM5) mit Alarm und „Hinführen“
+- **Wecker, Energieprofile** (Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
+- **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
+- **Update:** per USB ohne Knopf oder per Bluetooth
 
 ## Bedienung
 
@@ -23,23 +24,26 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 | hoch / runter | Eintrag wählen |
 | Mitte | Start: Ping senden · Nachrichten: Antwort wählen · Knoten: öffnen · Navi: Ziel und Wegpunkte · Status: Einstellungen |
 | DEL | zurück (beim Schreiben: Zeichen löschen) |
-| 1–5 | direkt zu Start, Nachrichten, Knoten, Navi, Status |
+| 1–5 | direkt zur 1. bis 5. Seite |
+| # lang | SOS (Taste einstellbar) |
 | Schreiben | T9 wie am alten Handy, * = abc/Abc/ABC/123, Taste lang = Ziffer, Mitte = senden |
 
-## Geplant
+## Versionen
 
 | Version | Inhalt |
 |---|---|
-| 0.2.x | Nachrichten mit T9, Knotenliste |
+| 0.1.x | Meshtastic-Grundlage, T9-Tastatur, Loader, Update per USB und Bluetooth |
+| 0.2.x | Eigene Kira-Oberfläche, Nachrichten mit T9, Knotenliste, Kira-Funk |
 | 0.3.x | GPS, Navigation, Wegpunkte |
-| 0.4.x | SOS, Buzzer, LEDs, Energie sparen |
-| 0.5.x | Einstellungen per Bluetooth |
+| 0.4.x | SOS, Wecker, LED, Energieprofile |
+| 0.5.x | Einstellungen per USB und Bluetooth (Konfigurator „ThinkKira“) |
+| 0.6.x | Design wie ThinkKiraSX, neuer Designer |
 
 ![Tastenbelegung](images/tasten.png)
 
 ## Aufspielen
 
-**Ohne Knopf (empfohlen):** Gerät per USB-C an den PC, im Loader „Gerät verbinden und Firmware aufspielen“ klicken (Chrome/Edge). Das Gerät springt selbst in den Update-Modus.
+**Ohne Knopf (empfohlen):** https://devsven.de/Key/ThinkKiraGAT öffnen, Gerät per USB-C an den PC, im Loader „Gerät verbinden und Firmware aufspielen“ klicken (Chrome/Edge). Das Gerät springt selbst in den Update-Modus.
 
 **Über das Laufwerk (auch zum Komplett-Löschen):**
 
@@ -54,7 +58,10 @@ Das Gerät hat kein WLAN, daher kein Update per WLAN.
 
 ## Konfigurator
 
-Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth. Bereich „ThinkKira“: Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten. Dazu: Name, Kanäle, Funk, GPS, Energie, Anzeige, Module, Schnellantworten, Sicherung.
+Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth.
+
+- **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten
+- **Meshtastic-Unterbau:** Name, Kanäle, Funk, GPS, Energie, Module, Sicherung
 
 ## Designer
 
