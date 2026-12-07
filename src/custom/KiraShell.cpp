@@ -21,7 +21,7 @@
 #include "airtime.h"
 #include "modules/NodeInfoModule.h"
 #include "main.h"
-#include <AutoOLEDWire.h>
+#include "KiraOled.h"
 #include <OLEDDisplayFonts.h>
 #include <algorithm>
 #include <math.h>
@@ -104,13 +104,14 @@ class Shell : private concurrency::OSThread
   public:
     Shell(uint8_t addr, int type) : OSThread("KiraShell")
     {
-        AutoOLEDWire *d = new AutoOLEDWire(addr, -1, -1, GEOMETRY_128_64, HW_I2C::I2C_ONE);
-        d->setDetected((meshtastic_Config_DisplayConfig_OledType)type);
-        disp = d;
+        // GAT562 hat einen SSD1306 (wie Original-Firmware); SH1106 nur, wenn im Konfigurator ausdrücklich gewählt.
+        // Die automatische Erkennung hält den Controller fälschlich für SH1106 -> Streifen, Reste, abgeschnittener Rand.
+        (void)type;
+        disp = new KiraOled(addr, config.display.oled == meshtastic_Config_DisplayConfig_OledType_OLED_SH1106);
+        // wie Meshtastic: Standard ist gedreht, „flip_screen“ dreht zurück
+        disp->setFlip(!config.display.flip_screen);
+        disp->setLevel(0xCF);
         disp->init();
-        if (!config.display.flip_screen) // wie Meshtastic: Standard ist gedreht, „flip_screen“ dreht zurück
-            disp->flipScreenVertically();
-        disp->setBrightness(255);
         disp->setFont(ArialMT_Plain_10);
         lastInput = millis();
         if (inputBroker)
@@ -129,7 +130,7 @@ class Shell : private concurrency::OSThread
     enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
                            M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN };
 
-    OLEDDisplay *disp;
+    KiraOled *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
         CallbackObserver<Shell, const InputEvent *>(this, &Shell::handleInput);
 
@@ -292,6 +293,16 @@ class Shell : private concurrency::OSThread
         while (t.length() > 1 && disp->getStringWidth(t + "...") > width)
             t.remove(t.length() - 1);
         disp->drawString(x, y, t + "...");
+    }
+
+    // Zeile mit Text links und rechts; links wird gekürzt, damit nichts übereinander oder über den Rand läuft
+    void lr(int y, const char *l, const char *r)
+    {
+        int rw = disp->getStringWidth(r);
+        disp->setTextAlignment(TEXT_ALIGN_RIGHT);
+        disp->drawString(127, y, r);
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        strFit(0, y, l, 127 - rw - 6);
     }
 
     // ---------- Zeichnen (Aufbau und Aussehen wie ThinkKiraSX 0.1.3) ----------
@@ -549,29 +560,28 @@ class Shell : private concurrency::OSThread
     void drawStatus()
     {
         statusBar("Status");
-        disp->setTextAlignment(TEXT_ALIGN_LEFT);
-        char l[48];
-        snprintf(l, sizeof(l), "v%s  %s", THINKKIRA_GAT_VERSION, radioModeName(settings().radioMode));
-        disp->drawString(0, 13, l);
+        char l[40], r[24];
+        snprintf(l, sizeof(l), "v%s", THINKKIRA_GAT_VERSION);
+        lr(13, l, radioModeName(settings().radioMode));
         uint32_t t = getValidTime(RTCQualityDevice);
         if (t) {
             time_t tt = t;
             struct tm tm;
             localtime_r(&tt, &tm);
-            snprintf(l, sizeof(l), "%02d:%02d  %02d.%02d.%04d  %d dBm", tm.tm_hour, tm.tm_min, tm.tm_mday, tm.tm_mon + 1,
-                     tm.tm_year + 1900, (int)config.lora.tx_power);
+            snprintf(l, sizeof(l), "%02d:%02d  %02d.%02d.%02d", tm.tm_hour, tm.tm_min, tm.tm_mday, tm.tm_mon + 1, tm.tm_year % 100);
         } else
-            snprintf(l, sizeof(l), "%s  %d dBm", L("Uhrzeit ?", "Time ?"), (int)config.lora.tx_power);
-        disp->drawString(0, 24, l);
-        snprintf(l, sizeof(l), "%s %.1f%%  TX %.1f%%  GPS %s", L("Kanal", "Ch"), airTime ? airTime->channelUtilizationPercent() : 0.0f,
-                 airTime ? airTime->utilizationTXPercent() : 0.0f,
-                 !gpsStatus || !gpsStatus->getIsConnected() ? "-" : gpsStatus->getHasLock() ? "OK" : "...");
-        disp->drawString(0, 35, l);
+            snprintf(l, sizeof(l), "%s", L("Uhrzeit ?", "Time ?"));
+        snprintf(r, sizeof(r), "%d dBm", (int)config.lora.tx_power);
+        lr(24, l, r);
+        snprintf(l, sizeof(l), "%s %.0f%%   TX %.0f%%", L("Kanal", "Ch"), airTime ? airTime->channelUtilizationPercent() : 0.0f,
+                 airTime ? airTime->utilizationTXPercent() : 0.0f);
+        snprintf(r, sizeof(r), "GPS %s", !gpsStatus || !gpsStatus->getIsConnected() ? "-" : gpsStatus->getHasLock() ? "OK" : "...");
+        lr(35, l, r);
         int mv = powerStatus ? powerStatus->getBatteryVoltageMv() : 0;
         uint32_t up = millis() / 60000;
-        snprintf(l, sizeof(l), "%s %d.%02d V  %s %luh%02lum", L("Akku", "Bat"), mv / 1000, (mv % 1000) / 10, L("Lauf", "Up"),
-                 (unsigned long)(up / 60), (unsigned long)(up % 60));
-        disp->drawString(0, 46, l);
+        snprintf(l, sizeof(l), "%s %d.%02d V", L("Akku", "Bat"), mv / 1000, (mv % 1000) / 10);
+        snprintf(r, sizeof(r), "%s %luh %02lum", L("Lauf", "Up"), (unsigned long)(up / 60), (unsigned long)(up % 60));
+        lr(46, l, r);
     }
     void drawMsg() { view = V_PAGE; }
     // Navi: Pfeil zum Ziel (beim Gehen relativ zur Laufrichtung, im Stand Norden oben), Entfernung; ohne Ziel GPS-Werte
@@ -616,19 +626,20 @@ class Shell : private concurrency::OSThread
             return;
         }
         bool fix = gpsStatus && gpsStatus->getHasLock();
-        snprintf(b, sizeof(b), "GPS %s  Sat %u", !gpsStatus || !gpsStatus->getIsConnected() ? L("aus", "off") : fix ? "OK" : L("sucht", "searching"),
-                 gpsStatus ? (unsigned)gpsStatus->getNumSatellites() : 0);
-        disp->drawString(0, 13, b);
+        char r[16];
+        snprintf(b, sizeof(b), "GPS %s", !gpsStatus || !gpsStatus->getIsConnected() ? L("aus", "off") : fix ? "OK" : L("sucht", "searching"));
+        snprintf(r, sizeof(r), "Sat %u", gpsStatus ? (unsigned)gpsStatus->getNumSatellites() : 0);
+        lr(13, b, r);
         if (ni.havePos) {
             snprintf(b, sizeof(b), "%.5f  %.5f", localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7);
             disp->drawString(0, 24, b);
-            snprintf(b, sizeof(b), "%s %d m  %.1f km/h", L("H\xC3\xB6he", "Alt"), (int)localPosition.altitude, ni.speedKmh);
-            disp->drawString(0, 35, b);
+            snprintf(b, sizeof(b), "%s %d m", L("H\xC3\xB6he", "Alt"), (int)localPosition.altitude);
+            snprintf(r, sizeof(r), "%.1f km/h", ni.speedKmh);
+            lr(35, b, r);
         } else
             disp->drawString(0, 24, L("Noch keine Position.", "No position yet."));
-        snprintf(b, sizeof(b), "%s: %u  %s", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size(),
-                 L("Mitte = Men\xC3\xBC", "Center = menu"));
-        disp->drawString(0, 46, b);
+        snprintf(b, sizeof(b), "%s: %u", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size());
+        lr(46, b, L("Mitte = Men\xC3\xBC", "Center = menu"));
     }
     void drawNode()
     {
@@ -650,11 +661,7 @@ class Shell : private concurrency::OSThread
         disp->drawString(0, 35, b);
         meshtastic_PositionLite pos;
         float d = nodeDB->copyNodePosition(n->num, pos) ? distanceTo(pos.latitude_i, pos.longitude_i) : -1;
-        if (d >= 0)
-            snprintf(b, sizeof(b), "%s  %s", formatDistance(d).c_str(), L("Mitte = Men\xC3\xBC", "Center = menu"));
-        else
-            snprintf(b, sizeof(b), "%s", L("Mitte = Men\xC3\xBC", "Center = menu"));
-        disp->drawString(0, 48, b);
+        lr(46, d >= 0 ? formatDistance(d).c_str() : "", L("Mitte = Men\xC3\xBC", "Center = menu"));
     }
     void drawMenu()
     {
@@ -772,10 +779,10 @@ class Shell : private concurrency::OSThread
             return;
         on = v;
         if (v) {
-            disp->displayOn();
+            disp->powerOn();
             dirty = true;
         } else
-            disp->displayOff();
+            disp->powerOff();
     }
 
     // ---------- Aktionen ----------
