@@ -3,6 +3,7 @@
 #if defined(THINKKIRA_GAT) && !HAS_SCREEN
 #include "KiraNav.h"
 #include "FSCommon.h"
+#include "SPILock.h"
 #include "KiraMap.h"
 #include "KiraPower.h"
 #include "KiraSettings.h"
