@@ -131,18 +131,36 @@ export async function flashDfu(port, { bin, dat }, onProgress = () => {}) {
       }
     } catch {}
   })();
+  // Bestätigung lesen: Rahmen C0 … C0, Ack-Nummer in Bit 3–5 des ersten Bytes. -1 = keine Antwort
   const ack = async (timeout = 3000) => {
     const t0 = Date.now();
-    while (rx.filter((b) => b === 0xc0).length < 2) {
-      if (Date.now() - t0 > timeout) throw new Error("Das Gerät antwortet nicht (keine Bestätigung).");
+    for (;;) {
+      const s = rx.indexOf(0xc0);
+      const e = s >= 0 ? rx.indexOf(0xc0, s + 1) : -1;
+      if (e > s + 1) {
+        const f = rx.slice(s + 1, e);
+        rx = rx.slice(e + 1);
+        const b0 = f[0] === 0xdb ? (f[1] === 0xdc ? 0xc0 : 0xdb) : f[0];
+        return (b0 >> 3) & 7;
+      }
+      if (e === s + 1) rx = rx.slice(e); // leerer Rahmen: zweites C0 ist der Anfang des nächsten
+      if (Date.now() - t0 > timeout) return -1;
       await sleep(5);
     }
-    rx = [];
   };
   const hci = new Hci();
+  // Paket senden und auf die passende Bestätigung warten; sonst bis zu 3-mal wiederholen (gleiche Nummer:
+  // der Bootloader nimmt ein schon angekommenes Paket nicht doppelt)
   const send = async (payload, timeout) => {
-    await writer.write(hci.packet(payload));
-    await ack(timeout);
+    const pkt = hci.packet(payload);
+    const want = (hci.seq + 1) % 8;
+    for (let n = 0; n < 4; n++) {
+      rx = [];
+      await writer.write(pkt);
+      const a = await ack(timeout);
+      if (a === want) return;
+    }
+    throw new Error("Das Gerät hat ein Datenpaket nicht bestätigt. Bitte nochmal „Installieren / Aktualisieren“ klicken.");
   };
   try {
     const total = bin.length;

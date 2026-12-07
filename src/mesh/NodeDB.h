@@ -722,6 +722,11 @@ class NodeDB
     bool storageCorruptThisLoad = false;
 #endif
 
+#ifdef THINKKIRA_GAT
+    /// ThinkKiraGAT: Empfangszeit (Sekunden seit Start), solange die Uhr noch nicht gestellt ist (dann bleibt last_heard alt)
+    bool kiraHeardUptime(NodeNum num, uint32_t &stamp) const { return getHeardAtUptimeSecs(num, stamp); }
+#endif
+
   private:
     mutable concurrency::Lock satelliteMutex;
     bool duplicateWarned = false;

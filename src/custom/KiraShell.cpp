@@ -16,6 +16,7 @@
 #include "Observer.h"
 #include "PowerStatus.h"
 #include "RTC.h"
+#include "UptimeClock.h"
 #include "buzz/buzz.h"
 #include "concurrency/OSThread.h"
 #include "input/InputBroker.h"
@@ -224,6 +225,37 @@ class Shell : private concurrency::OSThread
         else
             snprintf(out, len, "%u%s", (unsigned)(d / 86400), L("T", "d"));
     }
+    // Sekunden seit zuletzt gehört (UINT32_MAX = unbekannt). Ohne gestellte Uhr (kein GPS, kein Handy) schreibt
+    // Meshtastic last_heard nicht neu, sondern merkt sich die Zeit seit dem Start: die zuerst nehmen.
+    static uint32_t heardAgo(const meshtastic_NodeInfoLite *n)
+    {
+        uint32_t best = UINT32_MAX, up;
+        if (nodeDB->kiraHeardUptime(n->num, up)) {
+            uint32_t now = Time::getUptimeSecs();
+            best = now >= up ? now - up : 0;
+        }
+        uint32_t now = getValidTime(RTCQualityDevice);
+        if (n->last_heard && now) {
+            uint32_t d = now >= n->last_heard ? now - n->last_heard : 0;
+            if (d < best)
+                best = d;
+        }
+        return best;
+    }
+    static void agoNode(const meshtastic_NodeInfoLite *n, char *out, size_t len)
+    {
+        uint32_t d = heardAgo(n);
+        if (d == UINT32_MAX)
+            snprintf(out, len, "?");
+        else if (d < 60)
+            snprintf(out, len, "%us", (unsigned)d);
+        else if (d < 3600)
+            snprintf(out, len, "%um", (unsigned)(d / 60));
+        else if (d < 86400)
+            snprintf(out, len, "%uh", (unsigned)(d / 3600));
+        else
+            snprintf(out, len, "%u%s", (unsigned)(d / 86400), L("T", "d"));
+    }
     std::vector<meshtastic_NodeInfoLite *> nodes()
     {
         std::vector<meshtastic_NodeInfoLite *> v;
@@ -233,7 +265,7 @@ class Shell : private concurrency::OSThread
             if (n && n->num != me)
                 v.push_back(n);
         }
-        std::sort(v.begin(), v.end(), [](meshtastic_NodeInfoLite *a, meshtastic_NodeInfoLite *b) { return a->last_heard > b->last_heard; });
+        std::sort(v.begin(), v.end(), [](meshtastic_NodeInfoLite *a, meshtastic_NodeInfoLite *b) { return heardAgo(a) < heardAgo(b); });
         return v;
     }
     int listCount()
@@ -555,7 +587,7 @@ class Shell : private concurrency::OSThread
         for (int i = 0; i < 4 && first + i < (int)v.size(); i++) {
             meshtastic_NodeInfoLite *k = v[first + i];
             char a[8], r[20];
-            ago(k->last_heard, a, sizeof(a));
+            agoNode(k, a, sizeof(a));
             if (k->has_hops_away && k->hops_away > 0)
                 snprintf(r, sizeof(r), "%uH %s", (unsigned)k->hops_away, a);
             else
@@ -979,7 +1011,7 @@ class Shell : private concurrency::OSThread
         strFit(0, 13, n->long_name[0] ? n->long_name : n->short_name, 128);
         snprintf(b, sizeof(b), "!%08x", (unsigned)n->num);
         disp->drawString(0, 24, b);
-        ago(n->last_heard, a, sizeof(a));
+        agoNode(n, a, sizeof(a));
         if (n->has_hops_away)
             snprintf(b, sizeof(b), "SNR %.1f  %uH  %s", n->snr, (unsigned)n->hops_away, a);
         else
