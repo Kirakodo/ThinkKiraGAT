@@ -9,7 +9,7 @@ import { TransportSerial } from "./serial.js";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 
 const KEY = "thinkkira-gat-design";
-const PAGES = ["Start", "Nachrichten", "Knoten", "Navi", "Status"];
+const PAGES = ["Start", "Nachrichten", "Knoten", "Navi", "Status", "Karte"];
 const STATUS = 4;
 const WIDGETS = {
   n: "Gerätename (groß)",
@@ -28,8 +28,8 @@ const MAX_REPLY_LEN = 24;
 const MAX_REPLIES_TOTAL = 169; // Speicher im Gerät
 const KIRA_PORT = 287;
 const DEFAULT = {
-  order: "01234",
-  pages: "01234",
+  order: "012354",
+  pages: "012345",
   start: "nkm",
   bar: "pik",
   replies: ["OK", "Ja", "Nein", "Bin unterwegs", "Komme gleich", "Alles gut", "Wo bist du?", "Brauche Hilfe"],
@@ -65,9 +65,10 @@ const uniq = (s, allowed) => [...new Set(String(s ?? ""))].filter((c) => allowed
 function normalize(x) {
   const d = copy(DEFAULT);
   if (!x || typeof x !== "object") return d;
-  const order = uniq(x.order, "01234");
-  if (order.length === 5) d.order = order;
-  d.pages = uniq(x.pages ?? d.pages, "01234");
+  let order = uniq(x.order, "012345");
+  if (order.length === 5 && !order.includes("5")) order = order.replace("4", "54"); // Design von vor 0.7.0
+  if (order.length === 6) d.order = order;
+  d.pages = uniq(x.pages ?? d.pages, "012345");
   if (!d.pages.includes("4")) d.pages += "4";
   if (typeof x.start === "string") d.start = uniq(x.start, Object.keys(WIDGETS).join(""));
   if (typeof x.bar === "string") d.bar = uniq(x.bar, Object.keys(BAR).join(""));
@@ -356,12 +357,50 @@ function drawPreview(cv) {
     text(46, 25, "850 m");
     font(10);
     text(46, 44, "Norden oben");
+  } else if (page === 5) {
+    // Karte: Straßen, Ortsname, eigene Position, Maßstab
+    const line = (pts, w = 1) => {
+      g.lineWidth = w;
+      g.beginPath();
+      pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.stroke();
+    };
+    line([[0, 50], [40, 40], [90, 36], [128, 20]], 2);
+    line([[60, 13], [58, 30], [64, 38], [70, 64]]);
+    line([[90, 36], [100, 50], [104, 64]]);
+    line([[10, 13], [20, 28], [40, 40]]);
+    g.lineWidth = 1;
+    g.fillStyle = "#000";
+    g.fillRect(84, 20, 34, 12);
+    g.fillStyle = "#fff";
+    text(101, 21, "Dorf", "center");
+    g.fillStyle = "#000";
+    g.beginPath();
+    g.arc(64, 38, 4, 0, 2 * Math.PI);
+    g.fill();
+    g.fillStyle = "#fff";
+    g.beginPath();
+    g.arc(64, 38, 4, 0, 2 * Math.PI);
+    g.stroke();
+    g.fillRect(63, 37, 2, 2);
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, 128, 13);
+    g.fillRect(0, 56, 34, 8);
+    g.fillStyle = "#fff";
+    bar("Karte 75 m");
+    line([[3, 61.5], [28, 61.5]]);
+    line([[3.5, 58], [3.5, 64]]);
+    line([[28.5, 58], [28.5, 64]]);
   } else {
     bar("Status");
-    text(0, 13, "v0.6.0  Kira-Funk");
-    text(0, 24, "12:34  07.12.2026  22 dBm");
-    text(0, 35, "Kanal 2.1%  TX 0.4%  GPS OK");
-    text(0, 46, "Akku 3.92 V  Lauf 2h05m");
+    text(0, 13, "v0.7.0");
+    text(127, 13, "Kira-Funk", "right");
+    text(0, 24, "12:34  07.12.26");
+    text(127, 24, "22 dBm", "right");
+    text(0, 35, "Kanal 2%   TX 0%");
+    text(127, 35, "GPS OK", "right");
+    text(0, 46, "Akku 3.92 V");
+    text(127, 46, "Lauf 2h 05m", "right");
   }
 }
 

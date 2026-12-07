@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.6.1
+# ThinkKiraGAT v0.7.0
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.6.1 (7.12.2026).** Neuer Bildschirm-Treiber (keine Reste mehr am Rand, Text nicht mehr abgeschnitten). Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
+> **Stand: v0.7.0 (7.12.2026).** Neu: Offline-Karte wie ThinkKiraM5, Energieprofil „Automatisch“. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
 
 ## Funktionen
 
@@ -11,8 +11,9 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **Nachrichten:** lesen, Schnellantworten, eigene Texte mit T9
 - **Knoten:** Liste mit Entfernung und Empfang, Knoten öffnen und hinführen
 - **Navi:** Pfeil, Entfernung, Ankunftston. Wegpunkte speichern und löschen, Richtung aus GPS
+- **Karte:** Offline-Karte aus OpenStreetMap wie bei ThinkKiraM5 (zoomen, verschieben, mitlaufen, Norden oben oder Laufrichtung, Wegpunkt oder Ziel in Kartenmitte). Laden im Konfigurator, Speicher 1 MB im Gerät
 - **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte (auch ThinkKiraM5) mit Alarm und „Hinführen“
-- **Wecker, Energieprofile** (Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
+- **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
 - **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
 - **Update:** per USB ohne Knopf oder per Bluetooth
 
@@ -24,7 +25,8 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 | hoch / runter | Eintrag wählen |
 | Mitte | Start: Ping senden · Nachrichten: Antwort wählen · Knoten: öffnen · Navi: Ziel und Wegpunkte · Status: Einstellungen |
 | DEL | zurück (beim Schreiben: Zeichen löschen) |
-| 1–5 | direkt zur 1. bis 5. Seite |
+| 1–6 | direkt zur 1. bis 6. Seite |
+| Karte: hoch / runter | zoomen (Mitte = Kartenmenü, beim Verschieben bewegen die Pfeile die Karte) |
 | # lang | SOS (Taste einstellbar) |
 | Schreiben | T9 wie am alten Handy, * = abc/Abc/ABC/123, Taste lang = Ziffer, Mitte = senden |
 
@@ -37,7 +39,8 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 | 0.3.x | GPS, Navigation, Wegpunkte |
 | 0.4.x | SOS, Wecker, LED, Energieprofile |
 | 0.5.x | Einstellungen per USB und Bluetooth (Konfigurator „ThinkKira“) |
-| 0.6.x | Design wie ThinkKiraSX, neuer Designer |
+| 0.6.x | Design wie ThinkKiraSX, neuer Designer, eigener Bildschirm-Treiber |
+| 0.7.x | Offline-Karte wie ThinkKiraM5, Energieprofil „Automatisch“ |
 
 ![Tastenbelegung](images/tasten.png)
 
@@ -60,7 +63,7 @@ Das Gerät hat kein WLAN, daher kein Update per WLAN.
 
 Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth.
 
-- **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten
+- **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten, Offline-Karte
 - **Meshtastic-Unterbau:** Name, Kanäle, Funk, GPS, Energie, Module, Sicherung
 
 ## Designer

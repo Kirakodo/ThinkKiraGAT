@@ -315,7 +315,7 @@ class Shell : private concurrency::OSThread
         strFit(0, y, l, 127 - rw - 6);
     }
 
-    static void alarmBeep() // Wecker/SOS: auch bei „Töne aus“
+    static void loudBeep() // Wecker/SOS: auch bei „Töne aus“
     {
         forceTone(true);
         playLongBeep();
@@ -1519,7 +1519,7 @@ class Shell : private concurrency::OSThread
             positionModule->sendOurPosition();
         sosLast = millis();
         sosCount++;
-        alarmBeep();
+        loudBeep();
     }
     void stopSos()
     {
@@ -1550,7 +1550,7 @@ class Shell : private concurrency::OSThread
         if (alarmRing) {
             if (now - alarmBeep > 1500) {
                 alarmBeep = now;
-                alarmBeep();
+                loudBeep();
             }
             if (now - alarmStart > 120000)
                 alarmRing = false;
@@ -1573,7 +1573,7 @@ class Shell : private concurrency::OSThread
         lastInput = now;
         setOn(true);
         dirty = true;
-        alarmBeep();
+        loudBeep();
         if (!d) { // einmalig
             settings().alarmOn = 0;
             saveSettings();
@@ -1925,7 +1925,7 @@ class Shell : private concurrency::OSThread
             sosInFrom = kiraMessages->sos().from;
             lastInput = now;
             setOn(true);
-            alarmBeep();
+            loudBeep();
             std::string title = "SOS " + nodeName(sosInFrom);
             static char tbuf[40];
             strncpy(tbuf, title.c_str(), sizeof(tbuf) - 1);
