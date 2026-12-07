@@ -29,9 +29,10 @@ struct Settings {
     // Wecker
     uint8_t alarmOn = 0, alarmH = 7, alarmM = 0;
     uint8_t alarmDays = 0x1F; // Bit 0 Mo … Bit 6 So, 0 = einmalig
-    // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an)
-    char order[6] = "01234";
-    char pages[6] = "01234";
+    // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an), 5 Karte
+    char order[8] = "012354";
+    char pages[8] = "012345";
+    uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie (wie ThinkKiraM5)
     char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis
     char bar[6] = "pik";    // i Akku-Symbol, p Akku %, m Nachrichten, k Knoten
 };
@@ -46,6 +47,8 @@ bool setReplies(const char *replies);
 uint32_t lightOffMs(); // 0 = nie
 const char *radioModeName(RadioMode m);
 uint8_t radioSyncWord(); // Hook in RadioLibInterface.h
-void setLang(bool english); // auch vom Loader (AdminModule, store_ui_config version 7777)
+void setLang(bool english);
+bool toneAllowed();      // Hook in buzz.cpp
+void forceTone(bool on); // Wecker und SOS klingen auch bei „Töne aus“ // auch vom Loader (AdminModule, store_ui_config version 7777)
 
 } // namespace ThinkKira

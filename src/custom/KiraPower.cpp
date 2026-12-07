@@ -4,6 +4,7 @@
 #include "KiraPower.h"
 #include "KiraSettings.h"
 #include "NodeDB.h"
+#include "PowerStatus.h"
 
 namespace ThinkKira
 {
@@ -21,6 +22,7 @@ static const ProfileDef PROFILES[PROF_COUNT] = {
     {"Basis", "Basic", meshtastic_Config_PositionConfig_GpsMode_ENABLED, 300, 1800, true},
     {"Nur Nachrichten", "Messages only", meshtastic_Config_PositionConfig_GpsMode_DISABLED, 0, 3600, true},
     {"Maximal sparen", "Max. saving", meshtastic_Config_PositionConfig_GpsMode_DISABLED, 0, 3600, false},
+    {"Automatisch", "Automatic", meshtastic_Config_PositionConfig_GpsMode_ENABLED, 900, 1800, true},
 };
 
 const char *profileName(uint8_t p)
@@ -60,6 +62,42 @@ bool applyProfile(uint8_t p)
     settings().profile = p;
     saveSettings();
     return reboot;
+}
+
+static uint32_t lastActive = 0;
+static const char *autoText = "";
+
+void noteActivity()
+{
+    lastActive = millis() | 1;
+}
+
+uint32_t autoGpsMs(uint32_t configuredMs)
+{
+    if (settings().profile != PROF_AUTO || config.position.gps_update_interval != PROFILES[PROF_AUTO].gpsEvery) {
+        autoText = "";
+        return configuredMs;
+    }
+    bool en = settings().lang;
+    if (powerStatus && powerStatus->getIsCharging()) {
+        autoText = en ? "Charging: GPS every 30 s" : "Lädt: GPS alle 30 s";
+        return 30 * 1000;
+    }
+    if (powerStatus && powerStatus->getHasBattery() && powerStatus->getBatteryChargePercent() <= 15) {
+        autoText = en ? "Battery low: GPS every 30 min" : "Akku fast leer: GPS alle 30 min";
+        return 30 * 60 * 1000;
+    }
+    if (lastActive && millis() - lastActive < 5 * 60 * 1000) {
+        autoText = en ? "In use: GPS every 2 min" : "Bedienen: GPS alle 2 min";
+        return 2 * 60 * 1000;
+    }
+    autoText = en ? "Idle: GPS every 5 min" : "Ruhe: GPS alle 5 min";
+    return 5 * 60 * 1000;
+}
+
+const char *autoState()
+{
+    return autoText;
 }
 
 } // namespace ThinkKira

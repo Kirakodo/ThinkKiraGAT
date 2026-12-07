@@ -14,6 +14,23 @@ namespace ThinkKira
 static Settings current;
 static bool loaded = false;
 static const char *PATH = "/kira/settings.txt";
+static bool toneForced = false;
+static bool addMapPage = false;
+static void finishMapMigration()
+{
+    if (addMapPage && !strchr(current.pages, '5') && strlen(current.pages) < sizeof(current.pages) - 1)
+        strcat(current.pages, "5");
+    addMapPage = false;
+}
+
+bool toneAllowed()
+{
+    return toneForced || settings().beep;
+}
+void forceTone(bool on)
+{
+    toneForced = on;
+}
 
 // erlaubte Zeichen, jedes nur einmal; order muss alle Seiten enthalten; Status (4) ist immer an
 static void keepChars(char *dst, size_t n, const char *val, const char *allowed, bool full)
@@ -23,6 +40,14 @@ static void keepChars(char *dst, size_t n, const char *val, const char *allowed,
     for (const char *c = val; *c && k < n - 1 && k < sizeof(b) - 1; c++)
         if (strchr(allowed, *c) && !strchr(b, *c))
             b[k++] = *c;
+    if (full && k + 1 == strlen(allowed) && !strchr(b, '5')) { // Einstellung von vor 0.7.0: Karte vor Status einreihen
+        char *st = strchr(b, '4');
+        size_t at = st ? (size_t)(st - b) : k;
+        memmove(b + at + 1, b + at, k - at + 1);
+        b[at] = '5';
+        k++;
+        addMapPage = true; // nach „pages“ ergänzen (steht in der Datei dahinter)
+    }
     if (full && k != strlen(allowed))
         return;
     if (dst == current.pages && !strchr(b, '4') && k < n - 1)
@@ -57,10 +82,12 @@ static bool parseLine(char *s)
         current.leds = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "profile"))
         current.profile = (uint8_t)atoi(val);
+    else if (!strcmp(key, "mapfollow"))
+        current.mapFollow = (uint8_t)(atoi(val) % 3);
     else if (!strcmp(key, "order"))
-        keepChars(current.order, sizeof(current.order), val, "01234", true);
+        keepChars(current.order, sizeof(current.order), val, "012345", true);
     else if (!strcmp(key, "pages"))
-        keepChars(current.pages, sizeof(current.pages), val, "01234", false);
+        keepChars(current.pages, sizeof(current.pages), val, "012345", false);
     else if (!strcmp(key, "start"))
         keepChars(current.start, sizeof(current.start), val, "nckmlsbuh", false);
     else if (!strcmp(key, "bar"))
@@ -112,6 +139,7 @@ Settings &settings()
         parseLine(line);
     }
     f.close();
+    finishMapMigration();
 #endif
     return current;
 }
@@ -121,9 +149,9 @@ void settingsText(char *out, size_t n)
     Settings &s = settings();
     snprintf(out, n,
              "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n"
-             "order=%s\npages=%s\nstart=%s\nbar=%s\n",
+             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\n",
              s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
-             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar);
+             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow);
 }
 
 bool setSetting(const char *key, const char *val)
@@ -132,7 +160,10 @@ bool setSetting(const char *key, const char *val)
     char b[220];
     if (snprintf(b, sizeof(b), "%s=%s", key, val) >= (int)sizeof(b))
         return false;
-    return parseLine(b);
+    bool ok = parseLine(b);
+    if (strcmp(key, "order"))
+        finishMapMigration();
+    return ok;
 }
 
 bool setDesign(const char *line)
@@ -154,10 +185,11 @@ bool setDesign(const char *line)
     }
     if (n < 6 || strcmp(f[0], "D"))
         return false;
-    keepChars(current.order, sizeof(current.order), f[1], "01234", true);
-    keepChars(current.pages, sizeof(current.pages), f[2], "01234", false);
+    keepChars(current.order, sizeof(current.order), f[1], "012345", true);
+    keepChars(current.pages, sizeof(current.pages), f[2], "012345", false);
     keepChars(current.start, sizeof(current.start), f[3], "nckmlsbuh", false);
     keepChars(current.bar, sizeof(current.bar), f[4], "ipmk", false);
+    finishMapMigration();
     setReplies(f[5]);
     return true;
 }

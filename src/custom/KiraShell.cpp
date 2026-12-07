@@ -5,6 +5,7 @@
 #include "KiraShell.h"
 #include "GPSStatus.h"
 #include "KiraMessages.h"
+#include "KiraMap.h"
 #include "KiraNav.h"
 #include "KiraPower.h"
 #include "modules/PositionModule.h"
@@ -37,6 +38,11 @@
 namespace ThinkKira
 {
 void setupCmd(); // KiraCmd.cpp
+
+// Karte wie ThinkKiraM5: Meter pro Pixel je Zoomstufe
+static constexpr int MAP_ZOOMS = 6;
+static constexpr uint8_t MAP_ZOOM_DEFAULT = 3;
+static const float MAP_SCALES[MAP_ZOOMS] = {0.4f, 1, 2, 3, 8, 20};
 
 static const char *L(const char *de, const char *en)
 {
@@ -125,10 +131,10 @@ class Shell : private concurrency::OSThread
     }
 
   private:
-    enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_COUNT };
+    enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_MAP, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
     enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
-                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN };
+                           M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_MAP_INFO };
 
     KiraOled *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -136,7 +142,11 @@ class Shell : private concurrency::OSThread
 
     Page page = P_START;
     View view = V_PAGE;
-    int sel[P_COUNT] = {0, 0, 0, 0, 0};
+    int sel[P_COUNT] = {0};
+    // Karte
+    uint8_t mapZoom = MAP_ZOOM_DEFAULT, shownMapRev = 0;
+    bool mapFree = false, mapPan = false, mapCourseUp = false;
+    int32_t mapLat = 0, mapLon = 0, followLat = 0, followLon = 0;
     int scroll = 0;
     bool on = true, dirty = true;
     uint32_t lastInput = 0, lastDraw = 0, lastSeenMsg = 0;
@@ -303,6 +313,13 @@ class Shell : private concurrency::OSThread
         disp->drawString(127, y, r);
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
         strFit(0, y, l, 127 - rw - 6);
+    }
+
+    static void alarmBeep() // Wecker/SOS: auch bei „Töne aus“
+    {
+        forceTone(true);
+        playLongBeep();
+        forceTone(false);
     }
 
     // ---------- Zeichnen (Aufbau und Aussehen wie ThinkKiraSX 0.1.3) ----------
@@ -584,6 +601,308 @@ class Shell : private concurrency::OSThread
         lr(46, l, r);
     }
     void drawMsg() { view = V_PAGE; }
+
+    // ---------- Karte (wie ThinkKiraM5, Offline-Karte aus dem Kartenspeicher) ----------
+    // Kartenmitte: frei verschoben, sonst eigene Position, sonst Mitte der Karte
+    bool mapCenter(int32_t &lat, int32_t &lon)
+    {
+        if (mapFree) {
+            lat = mapLat;
+            lon = mapLon;
+            return true;
+        }
+        if (localPosition.latitude_i || localPosition.longitude_i) {
+            if (settings().mapFollow == 0 || !(followLat || followLon)) {
+                followLat = localPosition.latitude_i;
+                followLon = localPosition.longitude_i;
+            }
+            lat = followLat;
+            lon = followLon;
+            return true;
+        }
+        KiraMapFile &mf = mapFile();
+        if (!mf.available())
+            return false;
+        lat = mf.header().latMin / 2 + mf.header().latMax / 2;
+        lon = mf.header().lonMin / 2 + mf.header().lonMax / 2;
+        return true;
+    }
+    void mapCenterHere()
+    {
+        followLat = localPosition.latitude_i;
+        followLon = localPosition.longitude_i;
+        mapCenter(mapLat, mapLon);
+    }
+    static float metersBetween(int32_t la1, int32_t lo1, int32_t la2, int32_t lo2)
+    {
+        float dy = (la2 - la1) * 1e-7f * 110540.0f;
+        float dx = (lo2 - lo1) * 1e-7f * 111320.0f * cosf(la1 * 1e-7f * (float)M_PI / 180);
+        return sqrtf(dx * dx + dy * dy);
+    }
+    void drawMap()
+    {
+        KiraMapFile &mf = mapFile();
+        const int top = 13, cx = 64, cy = top + (64 - top) / 2;
+        const float scale = MAP_SCALES[mapZoom];
+        char b[48];
+        if (!mf.available()) {
+            statusBar(L("Karte", "Map"));
+            if (!mf.storageBytes()) {
+                strFit(0, 16, L("Kein Kartenspeicher", "No map storage"), 128);
+                strFit(0, 28, L("im Gerät gefunden.", "found in device."), 128);
+            } else {
+                strFit(0, 16, L("Keine Offline-Karte.", "No offline map."), 128);
+                strFit(0, 28, L("Laden: Konfigurator", "Load: configurator"), 128);
+                strFit(0, 40, L("→ ThinkKira → Karte", "→ ThinkKira → Map"), 128);
+            }
+            return;
+        }
+        int32_t cLat, cLon;
+        bool have = mapCenter(cLat, cLon);
+        const NavInfo &ni = navInfo();
+        const float rot = (mapCourseUp && ni.moving && !mapFree) ? ni.course * (float)M_PI / 180 : 0;
+        const float cosLat = cosf(cLat * 1e-7f * (float)M_PI / 180);
+        const float sr = sinf(rot), cr = cosf(rot);
+        auto toScreen = [&](double lat, double lon, int16_t &x, int16_t &y) {
+            float dx = (float)((lon - cLon * 1e-7) * 111320.0 * cosLat) / scale;
+            float dy = (float)((lat - cLat * 1e-7) * 110540.0) / scale;
+            float rx = dx * cr - dy * sr, ry = dx * sr + dy * cr;
+            rx = std::max(-2000.0f, std::min(2000.0f, rx));
+            ry = std::max(-2000.0f, std::min(2000.0f, ry));
+            x = cx + (int16_t)rx;
+            y = cy - (int16_t)ry;
+        };
+        disp->setFont(ArialMT_Plain_10);
+        if (have) {
+            mf.hold();
+            const MapHeader &h = mf.header();
+            const float tileLat = 0.01f, tileLon = 0.015f;
+            float radius = scale * 80; // Meter bis zur Bildschirmecke (mit Rand)
+            float dLat = radius / 110540.0f, dLon = radius / (111320.0f * cosLat);
+            float la = cLat * 1e-7f, lo = cLon * 1e-7f;
+            int tx0 = (int)floorf((lo - dLon - h.lonMin * 1e-7f) / tileLon), tx1 = (int)floorf((lo + dLon - h.lonMin * 1e-7f) / tileLon);
+            int ty0 = (int)floorf((la - dLat - h.latMin * 1e-7f) / tileLat), ty1 = (int)floorf((la + dLat - h.latMin * 1e-7f) / tileLat);
+            std::vector<uint8_t> t;
+            struct Label {
+                int16_t x, y;
+                std::string s;
+            };
+            std::vector<Label> labels;
+            for (int ty = std::max(0, ty0); ty <= std::min((int)h.ny - 1, ty1); ty++)
+                for (int tx = std::max(0, tx0); tx <= std::min((int)h.nx - 1, tx1); tx++) {
+                    if (!mf.readTile(tx, ty, t))
+                        continue;
+                    double oLat = h.latMin * 1e-7 + ty * (double)tileLat, oLon = h.lonMin * 1e-7 + tx * (double)tileLon;
+                    size_t p = 0;
+                    while (p + 3 <= t.size()) {
+                        uint8_t type = t[p];
+                        uint16_t n = t[p + 1] | (t[p + 2] << 8);
+                        p += 3;
+                        if (p + 4u * n > t.size())
+                            break;
+                        // je Zoomstufe nur passende Objekte (wie ThinkKiraM5)
+                        bool show = !((mapZoom >= MAP_ZOOM_DEFAULT + 1 && (type == MT_PATH || type == MT_POI)) ||
+                                      (mapZoom >= MAP_ZOOM_DEFAULT + 2 && (type == MT_TRACK || type == MT_SUBURB || type == MT_VILLAGE)));
+                        int32_t qa = 0, qo = 0;
+                        int16_t px = 0, py = 0;
+                        for (uint16_t i = 0; i < n; i++, p += 4) {
+                            qa += (int16_t)(t[p] | (t[p + 1] << 8));
+                            qo += (int16_t)(t[p + 2] | (t[p + 3] << 8));
+                            int16_t x, y;
+                            toScreen(oLat + qa * 1e-5, oLon + qo * 1e-5, x, y);
+                            if (i && show) {
+                                if (type == MT_RAIL || type == MT_TRACK || type == MT_PATH)
+                                    disp->drawLine(px, py, (px + x) / 2, (py + y) / 2); // gestrichelt
+                                else {
+                                    disp->drawLine(px, py, x, y);
+                                    if (type == MT_MAJOR || type == MT_WATERWAY)
+                                        disp->drawLine(px + 1, py, x + 1, y);
+                                }
+                            }
+                            px = x;
+                            py = y;
+                        }
+                        if (type >= MT_CITY) { // Name
+                            if (p >= t.size())
+                                break;
+                            uint8_t len = t[p++];
+                            if (p + len > t.size())
+                                break;
+                            if (show && px > 0 && px < 128 && py > top && py < 64 && type != MT_POI)
+                                labels.push_back({px, py, std::string((const char *)&t[p], len)});
+                            p += len;
+                        }
+                    }
+                }
+            mf.release();
+            // Namen zuletzt, mit schwarzem Hintergrund (sonst unlesbar über den Linien)
+            disp->setTextAlignment(TEXT_ALIGN_CENTER);
+            for (auto &l : labels) {
+                String s(l.s.c_str());
+                int w = disp->getStringWidth(s);
+                disp->setColor(BLACK);
+                disp->fillRect(l.x - w / 2 - 1, l.y - 6, w + 2, 12);
+                disp->setColor(WHITE);
+                disp->drawString(l.x, l.y - 7, s);
+            }
+            disp->setTextAlignment(TEXT_ALIGN_LEFT);
+            // Wegpunkte und Linie zum Ziel
+            for (const auto &w : waypointStore.getWaypoints()) {
+                int16_t x, y;
+                toScreen(w.waypoint.latitude_i * 1e-7, w.waypoint.longitude_i * 1e-7, x, y);
+                if (x > 1 && x < 126 && y > top && y < 62) {
+                    disp->setColor(BLACK);
+                    disp->fillRect(x - 2, y - 2, 5, 5);
+                    disp->setColor(WHITE);
+                    disp->drawRect(x - 2, y - 2, 5, 5);
+                    disp->setPixel(x, y);
+                }
+            }
+            const Target &tg = navTarget();
+            if (tg.kind != TARGET_NONE && ni.havePos) {
+                int16_t x1, y1, x2, y2;
+                toScreen(localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7, x1, y1);
+                toScreen(tg.lat * 1e-7, tg.lon * 1e-7, x2, y2);
+                for (int k = 0; k < 20; k += 2)
+                    disp->drawLine(x1 + (x2 - x1) * k / 20, y1 + (y2 - y1) * k / 20, x1 + (x2 - x1) * (k + 1) / 20,
+                                   y1 + (y2 - y1) * (k + 1) / 20);
+                disp->drawCircle(x2, y2, 4);
+            }
+            // eigene Position
+            if (localPosition.latitude_i || localPosition.longitude_i) {
+                int16_t x, y;
+                toScreen(localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7, x, y);
+                disp->setColor(BLACK);
+                disp->fillCircle(x, y, 4);
+                disp->setColor(WHITE);
+                disp->drawCircle(x, y, 4);
+                disp->fillCircle(x, y, 1);
+                if (ni.moving) { // Laufrichtung: Spitze vor dem Punkt
+                    float a = ni.course * (float)M_PI / 180 - rot;
+                    float dx = sinf(a), dy = -cosf(a);
+                    int16_t tx = x + (int16_t)(dx * 12), ty = y + (int16_t)(dy * 12);
+                    int16_t bx = x + (int16_t)(dx * 6), by = y + (int16_t)(dy * 6);
+                    int16_t qx = (int16_t)(-dy * 4), qy = (int16_t)(dx * 4);
+                    disp->fillTriangle(tx, ty, bx + qx, by + qy, bx - qx, by - qy);
+                }
+            }
+            if (mapFree) { // Fadenkreuz in der Mitte
+                disp->drawLine(cx - 5, cy, cx + 5, cy);
+                disp->drawLine(cx, cy - 5, cx, cy + 5);
+            }
+        }
+        // Kopfzeile, Maßstab (25 Pixel)
+        disp->setColor(BLACK);
+        disp->fillRect(0, 0, 128, 13);
+        disp->fillRect(0, 56, 34, 8);
+        disp->setColor(WHITE);
+        if (mapPan)
+            snprintf(b, sizeof(b), "%s", L("Verschieben", "Move"));
+        else
+            snprintf(b, sizeof(b), "%s %s%s", L("Karte", "Map"), formatDistance(scale * 25).c_str(), rot != 0 ? " ^" : "");
+        statusBar(b, false);
+        disp->drawLine(3, 61, 28, 61);
+        disp->drawLine(3, 58, 3, 63);
+        disp->drawLine(28, 58, 28, 63);
+    }
+    void openMapMenu()
+    {
+        static const char *const FOLLOW_DE[] = {"immer", "am Rand", "nie"}, *const FOLLOW_EN[] = {"always", "at edge", "never"};
+        std::vector<std::string> it = {L("Karte verschieben", "Move map"), L("Hineinzoomen", "Zoom in"), L("Herauszoomen", "Zoom out"),
+                                       L("Zur eigenen Position", "To my position"),
+                                       mapCourseUp ? L("Ausrichtung: Laufrichtung", "Orientation: course up")
+                                                   : L("Ausrichtung: Norden oben", "Orientation: north up"),
+                                       std::string(L("Karte folgt: ", "Map follows: ")) +
+                                           (settings().lang ? FOLLOW_EN : FOLLOW_DE)[settings().mapFollow % 3],
+                                       L("Wegpunkt in Kartenmitte", "Waypoint at center"), L("Hierhin navigieren", "Navigate here"),
+                                       L("Karten-Info", "Map info"), backItem()};
+        openMenu(M_MAP, L("Karte", "Map"), it, V_PAGE);
+    }
+    void openMapInfo()
+    {
+        KiraMapFile &mf = mapFile();
+        char b[48];
+        std::vector<std::string> l;
+        if (!mf.storageBytes())
+            l.push_back(L("Kein Kartenspeicher", "No map storage"));
+        else {
+            snprintf(b, sizeof(b), "%s %u KB", L("Speicher", "Storage"), (unsigned)(mf.storageBytes() / 1024));
+            l.push_back(b);
+        }
+        if (!mf.available())
+            l.push_back(L("Keine Karte im Gerät", "No map in device"));
+        else {
+            const MapHeader &h = mf.header();
+            snprintf(b, sizeof(b), "%u KB, %s %u", (unsigned)(mf.fileSize() / 1024), L("Stufe", "level"), (unsigned)h.level);
+            l.push_back(b);
+            snprintf(b, sizeof(b), "%.2f–%.2f N", h.latMin * 1e-7, h.latMax * 1e-7);
+            l.push_back(b);
+            snprintf(b, sizeof(b), "%.2f–%.2f %s", h.lonMin * 1e-7, h.lonMax * 1e-7, L("O", "E"));
+            l.push_back(b);
+            l.push_back("© OpenStreetMap");
+        }
+        l.push_back(backItem());
+        openMenu(M_MAP_INFO, L("Karten-Info", "Map info"), l, V_PAGE);
+    }
+    void mapMenuSelect(int i)
+    {
+        view = V_PAGE;
+        switch (i) {
+        case 0:
+            if (!mapFree)
+                mapCenterHere();
+            mapFree = mapPan = true;
+            break;
+        case 1:
+            if (mapZoom > 0)
+                mapZoom--;
+            break;
+        case 2:
+            if (mapZoom < MAP_ZOOMS - 1)
+                mapZoom++;
+            break;
+        case 3:
+            mapFree = mapPan = false;
+            followLat = followLon = 0;
+            break;
+        case 4:
+            mapCourseUp = !mapCourseUp;
+            showToast(mapCourseUp ? L("Karte: in Laufrichtung", "Map: course up") : L("Karte: Norden oben", "Map: north up"));
+            break;
+        case 5:
+            settings().mapFollow = (settings().mapFollow + 1) % 3;
+            saveSettings();
+            followLat = followLon = 0;
+            openMapMenu();
+            menuSel = 5;
+            break;
+        case 6:
+        case 7: {
+            int32_t la, lo;
+            if (!mapCenter(la, lo)) {
+                showToast(L("Keine Kartenmitte", "No map center"));
+                break;
+            }
+            if (i == 6) {
+                char n[20];
+                snprintf(n, sizeof(n), "Karte %02u", (unsigned)(waypointStore.getWaypoints().size() + 1));
+                std::string name;
+                showToast(navAddAt(n, la, lo, name) ? (std::string(L("Gespeichert: ", "Saved: ")) + name).c_str()
+                                                    : L("Speichern nicht möglich", "Cannot save"));
+            } else {
+                navSetPoint(L("Kartenpunkt", "Map point"), la, lo);
+                mapPan = false;
+                showToast(L("Navigation zur Kartenmitte", "Navigating to map center"));
+            }
+            break;
+        }
+        case 8:
+            openMapInfo();
+            break;
+        default:
+            break;
+        }
+    }
     // Navi: Pfeil zum Ziel (beim Gehen relativ zur Laufrichtung, im Stand Norden oben), Entfernung; ohne Ziel GPS-Werte
     void drawNav()
     {
@@ -633,13 +952,13 @@ class Shell : private concurrency::OSThread
         if (ni.havePos) {
             snprintf(b, sizeof(b), "%.5f  %.5f", localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7);
             disp->drawString(0, 24, b);
-            snprintf(b, sizeof(b), "%s %d m", L("H\xC3\xB6he", "Alt"), (int)localPosition.altitude);
+            snprintf(b, sizeof(b), "%s %d m", L("Höhe", "Alt"), (int)localPosition.altitude);
             snprintf(r, sizeof(r), "%.1f km/h", ni.speedKmh);
             lr(35, b, r);
         } else
             disp->drawString(0, 24, L("Noch keine Position.", "No position yet."));
         snprintf(b, sizeof(b), "%s: %u", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size());
-        lr(46, b, L("Mitte = Men\xC3\xBC", "Center = menu"));
+        lr(46, b, L("Mitte = Menü", "Center = menu"));
     }
     void drawNode()
     {
@@ -661,7 +980,7 @@ class Shell : private concurrency::OSThread
         disp->drawString(0, 35, b);
         meshtastic_PositionLite pos;
         float d = nodeDB->copyNodePosition(n->num, pos) ? distanceTo(pos.latitude_i, pos.longitude_i) : -1;
-        lr(46, d >= 0 ? formatDistance(d).c_str() : "", L("Mitte = Men\xC3\xBC", "Center = menu"));
+        lr(46, d >= 0 ? formatDistance(d).c_str() : "", L("Mitte = Menü", "Center = menu"));
     }
     void drawMenu()
     {
@@ -729,7 +1048,7 @@ class Shell : private concurrency::OSThread
                 snprintf(b, sizeof(b), L("SOS in %lu s", "SOS in %lu s"), (unsigned long)left);
                 bigCentered(b, L("Taste = Abbruch", "Key = cancel"));
             } else {
-                snprintf(b, sizeof(b), L("%u\xC3\x97 gesendet  Mitte = Men\xC3\xBC", "sent %u\xC3\x97  Center = menu"), sosCount);
+                snprintf(b, sizeof(b), L("%u× gesendet  Mitte = Menü", "sent %u×  Center = menu"), sosCount);
                 bigCentered(L("SOS aktiv", "SOS active"), b);
             }
         } else if (offScreen) {
@@ -764,6 +1083,8 @@ class Shell : private concurrency::OSThread
                     drawNodes();
                 else if (page == P_NAV)
                     drawNav();
+                else if (page == P_MAP)
+                    drawMap();
                 else
                     drawStatus();
             }
@@ -809,12 +1130,12 @@ class Shell : private concurrency::OSThread
             r += n + (e ? 1 : 0);
         }
         items.push_back(L("Text schreiben ...", "Write text ..."));
-        items.push_back(L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"));
-        openMenu(M_REPLY, L("Antwort w\xC3\xA4hlen", "Choose reply"), items, back);
+        items.push_back(L("« Zurück", "« Back"));
+        openMenu(M_REPLY, L("Antwort wählen", "Choose reply"), items, back);
     }
     static const char *daysName(uint8_t d)
     {
-        return d == 0x1F ? L("Mo-Fr", "Mon-Fri") : d == 0x7F ? L("t\xC3\xA4glich", "daily") : d == 0x60 ? L("Sa+So", "Sat+Sun") : d == 0 ? L("einmalig", "once") : L("eigene", "custom");
+        return d == 0x1F ? L("Mo-Fr", "Mon-Fri") : d == 0x7F ? L("täglich", "daily") : d == 0x60 ? L("Sa+So", "Sat+Sun") : d == 0 ? L("einmalig", "once") : L("eigene", "custom");
     }
     static const char *sosKeyName(uint8_t k)
     {
@@ -839,7 +1160,7 @@ class Shell : private concurrency::OSThread
         snprintf(b, sizeof(b), "%s: %s", L("Anzeige aus", "Screen off"),
                  settings().lightOff == 4 ? L("nie", "never") : lo[settings().lightOff % 5]);
         items.push_back(b);
-        snprintf(b, sizeof(b), "%s: %s", L("T\xC3\xB6ne", "Sounds"), settings().beep ? L("an", "on") : L("aus", "off"));
+        snprintf(b, sizeof(b), "%s: %s", L("Töne", "Sounds"), settings().beep ? L("an", "on") : L("aus", "off"));
         items.push_back(b);
         snprintf(b, sizeof(b), "%s: %s", L("Energie", "Power"), profileName(currentProfile()));
         items.push_back(b);
@@ -876,11 +1197,11 @@ class Shell : private concurrency::OSThread
         menuSel = idx;
         openSettings();
     }
-    std::string backItem() { return L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"); }
+    std::string backItem() { return L("« Zurück", "« Back"); }
     void openNavMenu()
     {
         std::vector<std::string> it = {L("Wegpunkt als Ziel", "Go to waypoint"), L("Knoten als Ziel", "Go to node"),
-                                       L("Wegpunkt hier speichern", "Save waypoint here"), L("Wegpunkt l\xC3\xB6schen", "Delete waypoint")};
+                                       L("Wegpunkt hier speichern", "Save waypoint here"), L("Wegpunkt löschen", "Delete waypoint")};
         if (navTarget().kind != TARGET_NONE)
             it.push_back(L("Ziel aufheben", "Clear target"));
         it.push_back(backItem());
@@ -906,7 +1227,7 @@ class Shell : private concurrency::OSThread
             return;
         }
         it.push_back(backItem());
-        openMenu(id, id == M_WP_GO ? L("Ziel w\xC3\xA4hlen", "Choose target") : L("L\xC3\xB6schen", "Delete"), it, V_PAGE);
+        openMenu(id, id == M_WP_GO ? L("Ziel wählen", "Choose target") : L("Löschen", "Delete"), it, V_PAGE);
         menuIds = ids;
     }
     void openNodeTargets()
@@ -926,7 +1247,7 @@ class Shell : private concurrency::OSThread
             return;
         }
         it.push_back(backItem());
-        openMenu(M_NODE_GO, L("Ziel w\xC3\xA4hlen", "Choose target"), it, V_PAGE);
+        openMenu(M_NODE_GO, L("Ziel wählen", "Choose target"), it, V_PAGE);
         menuIds = ids;
     }
     void goNav(const char *what)
@@ -941,7 +1262,7 @@ class Shell : private concurrency::OSThread
     {
         std::vector<std::string> items;
         statusItems(items);
-        items.push_back(L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"));
+        items.push_back(L("« Zurück", "« Back"));
         int keep = menuId == M_SET ? menuSel : 0;
         openMenu(M_SET, L("Einstellungen", "Settings"), items, V_PAGE);
         menuSel = keep < (int)items.size() ? keep : 0;
@@ -980,6 +1301,13 @@ class Shell : private concurrency::OSThread
         case M_SET:
             statusSelect();
             return;
+        case M_MAP:
+            mapMenuSelect(i);
+            return;
+        case M_MAP_INFO:
+            openMapMenu();
+            menuSel = 8;
+            return;
         case M_NAV: {
             if (i == 0)
                 openWaypoints(M_WP_GO);
@@ -1016,7 +1344,7 @@ class Shell : private concurrency::OSThread
             } else {
                 navRemoveWaypoint(menuIds[i]);
                 view = V_PAGE;
-                showToast(L("Gel\xC3\xB6scht", "Deleted"));
+                showToast(L("Gelöscht", "Deleted"));
             }
             return;
         case M_PROFILE:
@@ -1191,7 +1519,7 @@ class Shell : private concurrency::OSThread
             positionModule->sendOurPosition();
         sosLast = millis();
         sosCount++;
-        playLongBeep();
+        alarmBeep();
     }
     void stopSos()
     {
@@ -1222,7 +1550,7 @@ class Shell : private concurrency::OSThread
         if (alarmRing) {
             if (now - alarmBeep > 1500) {
                 alarmBeep = now;
-                playLongBeep();
+                alarmBeep();
             }
             if (now - alarmStart > 120000)
                 alarmRing = false;
@@ -1245,7 +1573,7 @@ class Shell : private concurrency::OSThread
         lastInput = now;
         setOn(true);
         dirty = true;
-        playLongBeep();
+        alarmBeep();
         if (!d) { // einmalig
             settings().alarmOn = 0;
             saveSettings();
@@ -1303,6 +1631,7 @@ class Shell : private concurrency::OSThread
     int handleInput(const InputEvent *e)
     {
         lastInput = millis();
+        noteActivity();
         if (!on) { // erster Tastendruck weckt nur
             setOn(true);
             return 0;
@@ -1394,7 +1723,7 @@ class Shell : private concurrency::OSThread
         }
         // Navigation wie ThinkKiraSX: rechts/Taste = nächste Seite, Mitte = Aktion der Seite (bei ThinkKiraSX „lang drücken“)
         // Zusätzlich: links = vorige Seite, hoch/runter = Eintrag, DEL = zurück, Zifferntasten 1–4 = Seite, 1 lang = Start
-        if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '5') {
+        if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '6') {
             Page sq[P_COUNT];
             int ns = seq(sq);
             if (c - '1' >= ns)
@@ -1423,7 +1752,7 @@ class Shell : private concurrency::OSThread
             else if (down || (next && menuId == M_REPLY))
                 menuSel = (menuSel + 1) % (int)menuItems.size();
             else if (back || prev)
-                view = (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER || menuId == M_PROFILE ||
+                view = menuId == M_MAP_INFO ? (openMapMenu(), V_MENU) : (menuId == M_RADIO || menuId == M_LANG || menuId == M_LIGHT || menuId == M_POWER || menuId == M_PROFILE ||
                         menuId == M_SOSKEY || menuId == M_ALARM)
                            ? (openSettings(), V_MENU)
                                                                                                           : menuBack;
@@ -1437,7 +1766,7 @@ class Shell : private concurrency::OSThread
                 std::vector<std::string> it = {L("Nachricht", "Message")};
                 meshtastic_PositionLite pos;
                 if (nodeDB->copyNodePosition(nodeNum, pos) && (pos.latitude_i || pos.longitude_i))
-                    it.push_back(L("Hinf\xC3\xBChren", "Navigate"));
+                    it.push_back(L("Hinführen", "Navigate"));
                 it.push_back(backItem());
                 openMenu(M_NODE, L("Knoten", "Node"), it, V_NODE);
             }
@@ -1446,6 +1775,33 @@ class Shell : private concurrency::OSThread
             break;
         }
 
+        // Karte: hoch/runter = zoomen, Mitte = Menü; beim Verschieben bewegen die Pfeile die Karte, DEL = fertig
+        if (page == P_MAP && mapFile().available()) {
+            if (mapPan) {
+                int dy = ev == INPUT_BROKER_UP ? 1 : ev == INPUT_BROKER_DOWN ? -1 : 0;
+                int dx = ev == INPUT_BROKER_RIGHT ? 1 : ev == INPUT_BROKER_LEFT ? -1 : 0;
+                if (dx || dy) {
+                    float step = MAP_SCALES[mapZoom] * 40; // Meter, ca. ein Drittel des Bildes
+                    mapLat += (int32_t)(dy * step / 110540.0f * 1e7f);
+                    mapLon += (int32_t)(dx * step / (111320.0f * cosf(mapLat * 1e-7f * (float)M_PI / 180)) * 1e7f);
+                } else if (back)
+                    mapPan = false;
+                else if (ok)
+                    openMapMenu();
+                return 0;
+            }
+            if (up || down) {
+                if (up && mapZoom > 0)
+                    mapZoom--;
+                else if (down && mapZoom < MAP_ZOOMS - 1)
+                    mapZoom++;
+                return 0;
+            }
+            if (back && mapFree) {
+                mapFree = false;
+                return 0;
+            }
+        }
         // Seiten
         int count = page == P_MSGS ? (kiraMessages ? kiraMessages->count() : 0) : page == P_NODES ? nodeCount() : 0;
         if (next) {
@@ -1485,6 +1841,11 @@ class Shell : private concurrency::OSThread
             } else if (page == P_STATUS) {
                 menuId = M_REPLY;
                 openSettings();
+            } else if (page == P_MAP) {
+                if (mapFile().available())
+                    openMapMenu();
+                else
+                    openMapInfo();
             }
         }
         if (page == P_MSGS && kiraMessages)
@@ -1528,6 +1889,20 @@ class Shell : private concurrency::OSThread
         }
         if (page == P_NAV && view == V_PAGE && on)
             navFastFor(60000); // GPS schnell, solange die Navi-Seite offen ist
+        // Karte: neue Karte sofort zeigen; GPS schnell bis 5 min nach der letzten Taste; „am Rand“ neu ausrichten
+        if (mapFile().rev != shownMapRev) {
+            shownMapRev = mapFile().rev;
+            dirty = true;
+        }
+        if (page == P_MAP && view == V_PAGE && on) {
+            if (now - lastInput < 5 * 60 * 1000UL)
+                navFastFor(20000);
+            if (!mapFree && settings().mapFollow == 1 && (followLat || followLon) &&
+                metersBetween(followLat, followLon, localPosition.latitude_i, localPosition.longitude_i) > MAP_SCALES[mapZoom] * 45) {
+                followLat = localPosition.latitude_i;
+                followLon = localPosition.longitude_i;
+            }
+        }
         // SOS: Countdown, dann senden und alle 30 s wiederholen
         if (sos == SOS_COUNT) {
             dirty = true;
@@ -1537,7 +1912,7 @@ class Shell : private concurrency::OSThread
                 sosCount = 0;
                 sendSos();
             } else if ((now - sosStart) / 1000 != (now - sosStart - 100) / 1000)
-                playBeep();
+                { forceTone(true); playBeep(); forceTone(false); }
         } else if (sos == SOS_ON) {
             navFastFor(60000);
             lastInput = now; // Anzeige bleibt an
@@ -1550,11 +1925,11 @@ class Shell : private concurrency::OSThread
             sosInFrom = kiraMessages->sos().from;
             lastInput = now;
             setOn(true);
-            playLongBeep();
+            alarmBeep();
             std::string title = "SOS " + nodeName(sosInFrom);
             static char tbuf[40];
             strncpy(tbuf, title.c_str(), sizeof(tbuf) - 1);
-            openMenu(M_SOS_IN, tbuf, {L("Hinf\xC3\xBChren", "Navigate"), L("Antworten", "Reply"), backItem()}, V_PAGE);
+            openMenu(M_SOS_IN, tbuf, {L("Hinführen", "Navigate"), L("Antworten", "Reply"), backItem()}, V_PAGE);
             toastUntil = 0;
         }
         checkAlarm(now);

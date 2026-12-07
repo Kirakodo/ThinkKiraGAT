@@ -2,6 +2,7 @@
 #include "configuration.h"
 #if defined(THINKKIRA_GAT) && !HAS_SCREEN
 #include "KiraNav.h"
+#include "KiraPower.h"
 #include "KiraSettings.h"
 #include "NodeDB.h"
 #include "RTC.h"
@@ -178,6 +179,7 @@ void navFastFor(uint32_t ms)
 
 uint32_t gpsIntervalMs(uint32_t configuredMs)
 {
+    configuredMs = autoGpsMs(configuredMs); // Energieprofil „Automatisch“
     bool fast = nav && (nav->tgt.kind != TARGET_NONE || (int32_t)(nav->fastUntil - millis()) > 0);
     return fast && configuredMs > GPS_FAST_MS ? GPS_FAST_MS : configuredMs;
 }
@@ -186,13 +188,19 @@ bool navAddHere(std::string &nameOut)
 {
     if (!localPosition.latitude_i && !localPosition.longitude_i)
         return false;
+    return navAddAt(nullptr, localPosition.latitude_i, localPosition.longitude_i, nameOut);
+}
+bool navAddAt(const char *name, int32_t lat, int32_t lon, std::string &nameOut)
+{
     meshtastic_Waypoint wp = meshtastic_Waypoint_init_zero;
     wp.id = (uint32_t)random(1, 0x7fffffff);
     wp.has_latitude_i = wp.has_longitude_i = true;
-    wp.latitude_i = localPosition.latitude_i;
-    wp.longitude_i = localPosition.longitude_i;
+    wp.latitude_i = lat;
+    wp.longitude_i = lon;
     uint32_t t = getValidTime(RTCQualityDevice, true);
-    if (t) {
+    if (name)
+        snprintf(wp.name, sizeof(wp.name), "%s", name);
+    else if (t) {
         time_t tt = t;
         struct tm tm;
         localtime_r(&tt, &tm);

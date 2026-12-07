@@ -106,8 +106,19 @@ void playTonesRTTTL(const ToneDuration *tone_durations, int size)
 }
 #endif
 
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+namespace ThinkKira
+{
+bool toneAllowed(); // KiraSettings.cpp: „Töne aus“ gilt für alle Töne außer Wecker/SOS
+}
+#endif
+
 void playTones(const ToneDuration *tone_durations, int size)
 {
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+    if (!ThinkKira::toneAllowed())
+        return;
+#endif
     if (config.device.buzzer_mode == meshtastic_Config_DeviceConfig_BuzzerMode_DISABLED ||
         config.device.buzzer_mode == meshtastic_Config_DeviceConfig_BuzzerMode_NOTIFICATIONS_ONLY) {
         // Buzzer is disabled or not set to system tones

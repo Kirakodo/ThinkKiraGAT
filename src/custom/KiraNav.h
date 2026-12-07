@@ -36,6 +36,7 @@ void navSetPoint(const char *name, int32_t lat, int32_t lon); // z. B. Position 
 void navClear();
 bool navArrived(); // einmal true nach Ankunft (Ziel ist dann weg)
 bool navAddHere(std::string &nameOut);
+bool navAddAt(const char *name, int32_t lat, int32_t lon, std::string &nameOut); // name nullptr = mit Uhrzeit
 bool navRemoveWaypoint(uint32_t id);
 void navFastFor(uint32_t ms); // GPS schnell, z. B. solange die Navi-Seite offen ist
 void navBegin();

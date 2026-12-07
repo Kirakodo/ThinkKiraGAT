@@ -2,9 +2,12 @@
 // Nur vom angeschlossenen Client (nicht über Funk). Antworten gehen als Text auf Port 287 zurück:
 //   "kget"            -> "k|schluessel=wert" je Einstellung, dann "k|end|<version>"
 //   "kset|schluessel=wert" -> "k|ok|schluessel" oder "err|…"; Funkmodus/Energie mit Bluetooth-Wechsel: Neustart
+//   Offline-Karte wie ThinkKiraM5: mapb|bytes -> k|ready · mapd|offset|base64 -> k|a|bytes · mapq -> k|a|bytes|erwartet|läuft
+//   · mape -> k|ok|bytes · mapx -> k|none · mapi -> k|info|bytes|stufe|latMin|lonMin|latMax|lonMax|speicher oder k|none|speicher
 // SPDX-License-Identifier: GPL-3.0-only
 #include "configuration.h"
 #if defined(THINKKIRA_GAT) && !HAS_SCREEN
+#include "KiraMap.h"
 #include "KiraPower.h"
 #include "KiraSettings.h"
 #include "MeshService.h"
@@ -38,12 +41,57 @@ class KiraCmdModule : public SinglePortModule
             sendAll();
         else if (!strncmp(cmd, "kset|", 5))
             set(cmd + 5);
+        else if (!strncmp(cmd, "map", 3))
+            mapCommand(cmd);
         else
             reply("err|unbekannter Befehl");
         return ProcessMessage::STOP;
     }
 
   private:
+    void mapCommand(const char *cmd)
+    {
+        KiraMapFile &m = mapFile();
+        std::string err;
+        char b[120];
+        if (!strncmp(cmd, "mapd|", 5)) {
+            // Stück mit falschem Offset (Wiederholung) verwerfen; der Konfigurator macht beim gemeldeten Stand weiter
+            const char *data = strchr(cmd + 5, '|');
+            uint32_t off = strtoul(cmd + 5, nullptr, 10);
+            if (data && off == m.received() && !m.appendBase64(data + 1))
+                return reply("err|Karte: Daten konnten nicht geschrieben werden");
+            snprintf(b, sizeof(b), "k|a|%lu", (unsigned long)m.received());
+            reply(b);
+        } else if (!strcmp(cmd, "mapq")) {
+            snprintf(b, sizeof(b), "k|a|%lu|%lu|%d", (unsigned long)m.received(), (unsigned long)m.expected(), m.isUploading() ? 1 : 0);
+            reply(b);
+        } else if (!strncmp(cmd, "mapb|", 5)) {
+            if (m.beginUpload(strtoul(cmd + 5, nullptr, 10), err))
+                reply("k|ready");
+            else
+                reply(("err|Karte: " + err).c_str());
+        } else if (!strcmp(cmd, "mape")) {
+            if ((!m.isUploading() && m.available() && m.fileSize() == m.expected()) || m.finishUpload(err)) {
+                snprintf(b, sizeof(b), "k|ok|%lu", (unsigned long)m.fileSize());
+                reply(b);
+            } else
+                reply(("err|Karte: " + err).c_str());
+        } else if (!strcmp(cmd, "mapx")) {
+            m.remove();
+            snprintf(b, sizeof(b), "k|none|%lu", (unsigned long)m.storageBytes());
+            reply(b);
+        } else if (!strcmp(cmd, "mapi")) {
+            if (!m.available()) {
+                snprintf(b, sizeof(b), "k|none|%lu", (unsigned long)m.storageBytes());
+                return reply(b);
+            }
+            const MapHeader &h = m.header();
+            snprintf(b, sizeof(b), "k|info|%lu|%u|%ld|%ld|%ld|%ld|%lu", (unsigned long)m.fileSize(), (unsigned)h.level, (long)h.latMin,
+                     (long)h.lonMin, (long)h.latMax, (long)h.lonMax, (unsigned long)m.storageBytes());
+            reply(b);
+        } else
+            reply("err|unbekannter Befehl");
+    }
     void reply(const char *text)
     {
         meshtastic_MeshPacket *p = allocDataPacket();
