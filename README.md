@@ -18,9 +18,9 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 |---|---|
 | rechts / links | nächste / vorige Seite |
 | hoch / runter | Eintrag wählen |
-| Mitte | Start: Ping senden · Nachrichten: Antwort wählen · Knoten: öffnen · Status: Einstellungen |
+| Mitte | Start: Ping senden · Nachrichten: Antwort wählen · Knoten: öffnen · Navi: Ziel und Wegpunkte · Status: Einstellungen |
 | DEL | zurück (beim Schreiben: Zeichen löschen) |
-| 1–4 | direkt zu Start, Nachrichten, Knoten, Status |
+| 1–5 | direkt zu Start, Nachrichten, Knoten, Navi, Status |
 | Schreiben | T9 wie am alten Handy, * = abc/Abc/ABC/123, Taste lang = Ziffer, Mitte = senden |
 
 ## Geplant

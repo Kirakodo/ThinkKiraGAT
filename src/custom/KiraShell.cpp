@@ -5,6 +5,8 @@
 #include "KiraShell.h"
 #include "GPSStatus.h"
 #include "KiraMessages.h"
+#include "KiraNav.h"
+#include "WaypointStore.h"
 #include "KiraSettings.h"
 #include "MeshService.h"
 #include "NodeDB.h"
@@ -20,6 +22,7 @@
 #include <AutoOLEDWire.h>
 #include <OLEDDisplayFonts.h>
 #include <algorithm>
+#include <math.h>
 #include <string.h>
 #include <string>
 #include <time.h>
@@ -114,9 +117,9 @@ class Shell : private concurrency::OSThread
     }
 
   private:
-    enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_STATUS, P_COUNT };
+    enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
-    enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER };
+    enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE };
 
     OLEDDisplay *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
@@ -124,7 +127,7 @@ class Shell : private concurrency::OSThread
 
     Page page = P_START;
     View view = V_PAGE;
-    int sel[P_COUNT] = {0, 0, 0, 0};
+    int sel[P_COUNT] = {0, 0, 0, 0, 0};
     int scroll = 0;
     bool on = true, dirty = true;
     uint32_t lastInput = 0, lastDraw = 0, lastSeenMsg = 0;
@@ -140,6 +143,7 @@ class Shell : private concurrency::OSThread
     MenuId menuId = M_REPLY;
     const char *menuTitle = "";
     std::vector<std::string> menuItems;
+    std::vector<uint32_t> menuIds; // je Eintrag: Wegpunkt-ID oder Knotennummer
     int menuSel = 0;
     View menuBack = V_PAGE;
     // Schreiben
@@ -442,6 +446,62 @@ class Shell : private concurrency::OSThread
         disp->drawString(0, 46, l);
     }
     void drawMsg() { view = V_PAGE; }
+    // Navi: Pfeil zum Ziel (beim Gehen relativ zur Laufrichtung, im Stand Norden oben), Entfernung; ohne Ziel GPS-Werte
+    void drawNav()
+    {
+        statusBar("Navi");
+        const NavInfo &ni = navInfo();
+        const Target &t = navTarget();
+        char b[48];
+        if (t.kind != TARGET_NONE && ni.haveTarget) {
+            const int cx = 22, cy = 37, r = 20;
+            disp->drawCircle(cx, cy, r);
+            float a = (ni.moving ? ni.bearing - ni.course : ni.bearing) * (float)M_PI / 180.0f;
+            float sx = sinf(a), cy2 = -cosf(a);
+            int tx = cx + (int)(sx * (r - 3)), ty = cy + (int)(cy2 * (r - 3));
+            int bx = cx - (int)(sx * (r - 8)), by = cy - (int)(cy2 * (r - 8));
+            int lx = cx + (int)(-cy2 * 6), ly = cy + (int)(sx * 6);
+            int rx = cx - (int)(-cy2 * 6), ry = cy - (int)(sx * 6);
+            disp->fillTriangle(tx, ty, lx, ly, rx, ry);
+            disp->drawLine(cx, cy, bx, by);
+            if (!ni.moving) { // Norden oben
+                disp->setTextAlignment(TEXT_ALIGN_CENTER);
+                disp->drawString(cx, cy - r - 1, "N");
+            }
+            disp->setTextAlignment(TEXT_ALIGN_LEFT);
+            strFit(46, 13, t.name, 82);
+            disp->setFont(ArialMT_Plain_16);
+            disp->drawString(46, 25, formatDistance(ni.distance).c_str());
+            disp->setFont(ArialMT_Plain_10);
+            if (ni.moving && ni.etaSec) {
+                uint32_t m = (ni.etaSec + 59) / 60;
+                snprintf(b, sizeof(b), "%.1f km/h  %lu:%02lu h", ni.speedKmh, (unsigned long)(m / 60), (unsigned long)(m % 60));
+            } else
+                snprintf(b, sizeof(b), "%s", L("Norden oben", "North up"));
+            strFit(46, 44, b, 82);
+            return;
+        }
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        if (t.kind != TARGET_NONE) {
+            strFit(0, 13, std::string(L("Ziel: ", "Target: ")) + t.name, 128);
+            disp->drawString(0, 24, ni.havePos ? L("Ziel ohne Position", "Target has no position") : L("Warte auf GPS ...", "Waiting for GPS ..."));
+            return;
+        }
+        bool fix = gpsStatus && gpsStatus->getHasLock();
+        snprintf(b, sizeof(b), "GPS %s  Sat %u", !gpsStatus || !gpsStatus->getIsConnected() ? L("aus", "off") : fix ? "OK" : L("sucht", "searching"),
+                 gpsStatus ? (unsigned)gpsStatus->getNumSatellites() : 0);
+        disp->drawString(0, 13, b);
+        if (ni.havePos) {
+            snprintf(b, sizeof(b), "%.5f  %.5f", localPosition.latitude_i * 1e-7, localPosition.longitude_i * 1e-7);
+            disp->drawString(0, 24, b);
+            snprintf(b, sizeof(b), "%s %d m  %.1f km/h", L("H\xC3\xB6he", "Alt"), (int)localPosition.altitude, ni.speedKmh);
+            disp->drawString(0, 35, b);
+        } else
+            disp->drawString(0, 24, L("Noch keine Position.", "No position yet."));
+        snprintf(b, sizeof(b), "%s: %u  %s", L("Wegpunkte", "Waypoints"), (unsigned)waypointStore.getWaypoints().size(),
+                 L("Mitte = Men\xC3\xBC", "Center = menu"));
+        disp->drawString(0, 46, b);
+    }
     void drawNode()
     {
         meshtastic_NodeInfoLite *n = nodeDB->getMeshNode(nodeNum);
@@ -460,7 +520,13 @@ class Shell : private concurrency::OSThread
         else
             snprintf(b, sizeof(b), "SNR %.1f  %s", n->snr, a);
         disp->drawString(0, 35, b);
-        disp->drawString(0, 48, L("Mitte = Nachricht", "Center = message"));
+        meshtastic_PositionLite pos;
+        float d = nodeDB->copyNodePosition(n->num, pos) ? distanceTo(pos.latitude_i, pos.longitude_i) : -1;
+        if (d >= 0)
+            snprintf(b, sizeof(b), "%s  %s", formatDistance(d).c_str(), L("Mitte = Men\xC3\xBC", "Center = menu"));
+        else
+            snprintf(b, sizeof(b), "%s", L("Mitte = Men\xC3\xBC", "Center = menu"));
+        disp->drawString(0, 48, b);
     }
     void drawMenu()
     {
@@ -546,6 +612,8 @@ class Shell : private concurrency::OSThread
                     drawMsgs();
                 else if (page == P_NODES)
                     drawNodes();
+                else if (page == P_NAV)
+                    drawNav();
                 else
                     drawStatus();
             }
@@ -617,6 +685,67 @@ class Shell : private concurrency::OSThread
         snprintf(b, sizeof(b), "%s", L("Neustart / Aus", "Restart / Off"));
         items.push_back(b);
     }
+    std::string backItem() { return L("\xC2\xAB Zur\xC3\xBCck", "\xC2\xAB Back"); }
+    void openNavMenu()
+    {
+        std::vector<std::string> it = {L("Wegpunkt als Ziel", "Go to waypoint"), L("Knoten als Ziel", "Go to node"),
+                                       L("Wegpunkt hier speichern", "Save waypoint here"), L("Wegpunkt l\xC3\xB6schen", "Delete waypoint")};
+        if (navTarget().kind != TARGET_NONE)
+            it.push_back(L("Ziel aufheben", "Clear target"));
+        it.push_back(backItem());
+        openMenu(M_NAV, "Navi", it, V_PAGE);
+    }
+    // Wegpunkte, nächster zuerst
+    void openWaypoints(MenuId id)
+    {
+        std::vector<std::pair<float, const StoredWaypoint *>> v;
+        for (const auto &w : waypointStore.getWaypoints())
+            v.push_back({distanceTo(w.waypoint.latitude_i, w.waypoint.longitude_i), &w});
+        std::sort(v.begin(), v.end(), [](const std::pair<float, const StoredWaypoint *> &a, const std::pair<float, const StoredWaypoint *> &b) {
+            return (a.first < 0 ? 1e12f : a.first) < (b.first < 0 ? 1e12f : b.first);
+        });
+        std::vector<std::string> it;
+        std::vector<uint32_t> ids;
+        for (auto &e : v) {
+            it.push_back(std::string(e.second->waypoint.name[0] ? e.second->waypoint.name : "?") + "  " + formatDistance(e.first));
+            ids.push_back(e.second->waypoint.id);
+        }
+        if (it.empty()) {
+            showToast(L("Keine Wegpunkte", "No waypoints"));
+            return;
+        }
+        it.push_back(backItem());
+        openMenu(id, id == M_WP_GO ? L("Ziel w\xC3\xA4hlen", "Choose target") : L("L\xC3\xB6schen", "Delete"), it, V_PAGE);
+        menuIds = ids;
+    }
+    void openNodeTargets()
+    {
+        std::vector<std::string> it;
+        std::vector<uint32_t> ids;
+        for (auto *n : nodes()) {
+            meshtastic_PositionLite pos;
+            if (!nodeDB->copyNodePosition(n->num, pos) || (!pos.latitude_i && !pos.longitude_i))
+                continue;
+            it.push_back(std::string(n->long_name[0] ? n->long_name : n->short_name) + "  " +
+                         formatDistance(distanceTo(pos.latitude_i, pos.longitude_i)));
+            ids.push_back(n->num);
+        }
+        if (it.empty()) {
+            showToast(L("Kein Knoten mit Position", "No node with position"));
+            return;
+        }
+        it.push_back(backItem());
+        openMenu(M_NODE_GO, L("Ziel w\xC3\xA4hlen", "Choose target"), it, V_PAGE);
+        menuIds = ids;
+    }
+    void goNav(const char *what)
+    {
+        page = P_NAV;
+        view = V_PAGE;
+        char b[48];
+        snprintf(b, sizeof(b), "%s %s", L("Ziel:", "Target:"), what);
+        showToast(b);
+    }
     void openSettings()
     {
         std::vector<std::string> items;
@@ -658,6 +787,54 @@ class Shell : private concurrency::OSThread
         }
         case M_SET:
             statusSelect();
+            return;
+        case M_NAV: {
+            if (i == 0)
+                openWaypoints(M_WP_GO);
+            else if (i == 1)
+                openNodeTargets();
+            else if (i == 2) {
+                std::string name;
+                view = V_PAGE;
+                showToast(navAddHere(name) ? (std::string(L("Gespeichert: ", "Saved: ")) + name).c_str()
+                                           : L("Keine GPS-Position", "No GPS position"));
+            } else if (i == 3)
+                openWaypoints(M_WP_DEL);
+            else if (i == 4 && navTarget().kind != TARGET_NONE) {
+                navClear();
+                view = V_PAGE;
+                showToast(L("Ziel aufgehoben", "Target cleared"));
+            } else
+                view = V_PAGE;
+            return;
+        }
+        case M_WP_GO:
+        case M_WP_DEL:
+        case M_NODE_GO:
+            if (i >= (int)menuIds.size()) {
+                openNavMenu();
+                return;
+            }
+            if (menuId == M_WP_GO) {
+                navSetWaypoint(menuIds[i]);
+                goNav(navTarget().name);
+            } else if (menuId == M_NODE_GO) {
+                navSetNode(menuIds[i]);
+                goNav(navTarget().name);
+            } else {
+                navRemoveWaypoint(menuIds[i]);
+                view = V_PAGE;
+                showToast(L("Gel\xC3\xB6scht", "Deleted"));
+            }
+            return;
+        case M_NODE:
+            if (i == 0)
+                openReply(nodeNum, 0, V_NODE);
+            else if (i == 1 && menuItems.size() > 2) {
+                navSetNode(nodeNum);
+                goNav(navTarget().name);
+            } else
+                view = V_NODE;
             return;
         case M_RADIO: {
             RadioMode want = i == 0 ? RADIO_KIRA : RADIO_MESHTASTIC;
@@ -832,7 +1009,7 @@ class Shell : private concurrency::OSThread
         }
         // Navigation wie ThinkKiraSX: rechts/Taste = nächste Seite, Mitte = Aktion der Seite (bei ThinkKiraSX „lang drücken“)
         // Zusätzlich: links = vorige Seite, hoch/runter = Eintrag, DEL = zurück, Zifferntasten 1–4 = Seite, 1 lang = Start
-        if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '4') {
+        if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '5') {
             page = (Page)(c - '1');
             view = V_PAGE;
             return 0;
@@ -863,8 +1040,14 @@ class Shell : private concurrency::OSThread
         case V_NODE:
             if (back || prev)
                 view = V_PAGE;
-            else if (ok)
-                openReply(nodeNum, 0, V_NODE);
+            else if (ok) {
+                std::vector<std::string> it = {L("Nachricht", "Message")};
+                meshtastic_PositionLite pos;
+                if (nodeDB->copyNodePosition(nodeNum, pos) && (pos.latitude_i || pos.longitude_i))
+                    it.push_back(L("Hinf\xC3\xBChren", "Navigate"));
+                it.push_back(backItem());
+                openMenu(M_NODE, L("Knoten", "Node"), it, V_NODE);
+            }
             return 0;
         default:
             break;
@@ -902,6 +1085,8 @@ class Shell : private concurrency::OSThread
                     nodeNum = v[sel[P_NODES]]->num;
                     view = V_NODE;
                 }
+            } else if (page == P_NAV) {
+                openNavMenu();
             } else if (page == P_STATUS) {
                 menuId = M_REPLY;
                 openSettings();
@@ -938,6 +1123,15 @@ class Shell : private concurrency::OSThread
             t9Key = -1;
             dirty = true;
         }
+        if (navArrived()) {
+            lastInput = now;
+            setOn(true);
+            showToast(L("Ziel erreicht", "Arrived"), 3000);
+            if (settings().beep)
+                playBeep();
+        }
+        if (page == P_NAV && view == V_PAGE && on)
+            navFastFor(60000); // GPS schnell, solange die Navi-Seite offen ist
         uint32_t off = lightOffMs();
         if (on && off && now - lastInput > off)
             setOn(false);
@@ -953,6 +1147,7 @@ void setupShell(uint8_t i2cAddress, int oledType)
 {
     if (!kiraMessages)
         kiraMessages = new KiraMessageModule();
+    navBegin();
     if (!shell && i2cAddress)
         shell = new Shell(i2cAddress, oledType);
 }

@@ -1,0 +1,45 @@
+// ThinkKiraGAT – Navigation: Ziel (Wegpunkt oder Knoten), Entfernung, Richtung, Kurs aus GPS, Ankunft.
+// Wegpunkte liegen im Meshtastic-Wegpunktspeicher (WaypointStore): von der App oder aus dem Funk empfangene sind dabei.
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+#include <stdint.h>
+#include <string>
+
+namespace ThinkKira
+{
+
+struct NavInfo {
+    bool havePos = false;  // eigene GPS-Position
+    bool moving = false;   // Kurs gültig (ab 1,5 km/h)
+    float course = 0;      // Grad, 0 = Norden
+    float speedKmh = 0;    // geglättet
+    bool haveTarget = false;
+    float distance = 0;    // m
+    float bearing = 0;     // Grad zum Ziel
+    uint32_t etaSec = 0;   // 0 = unbekannt
+};
+
+enum TargetKind : uint8_t { TARGET_NONE = 0, TARGET_WAYPOINT = 1, TARGET_NODE = 2 };
+
+struct Target {
+    TargetKind kind = TARGET_NONE;
+    char name[30] = {0};
+    int32_t lat = 0, lon = 0;
+    uint32_t id = 0; // Wegpunkt-ID oder Knotennummer
+};
+
+const NavInfo &navInfo();
+const Target &navTarget();
+void navSetWaypoint(uint32_t id);
+void navSetNode(uint32_t num);
+void navClear();
+bool navArrived(); // einmal true nach Ankunft (Ziel ist dann weg)
+bool navAddHere(std::string &nameOut);
+bool navRemoveWaypoint(uint32_t id);
+void navFastFor(uint32_t ms); // GPS schnell, z. B. solange die Navi-Seite offen ist
+void navBegin();
+uint32_t gpsIntervalMs(uint32_t configuredMs); // Hook in GPS.cpp
+std::string formatDistance(float m);           // „850 m“, „1,2 km“
+float distanceTo(int32_t lat, int32_t lon);    // m, -1 = keine eigene Position
+
+} // namespace ThinkKira

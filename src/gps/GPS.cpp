@@ -10,6 +10,9 @@
 #include "custom/core/KiraGps.h"
 #include "GeoCoord.h"
 #endif
+#if defined(THINKKIRA_GAT) && !HAS_SCREEN
+#include "custom/KiraNav.h"
+#endif
 #include "GPSLog.h"
 #include "GpioLogic.h"
 #include "NodeDB.h"
@@ -1722,6 +1725,8 @@ void GPS::down()
     uint32_t updateInterval = Default::getConfiguredOrDefaultMs(config.position.gps_update_interval);
 #ifdef THINKKIRA
     updateInterval = ThinkKira::gpsIntervalMs(updateInterval);
+#elif defined(THINKKIRA_GAT) && !HAS_SCREEN
+    updateInterval = ThinkKira::gpsIntervalMs(updateInterval); // ThinkKiraGAT: schnell bei Navigation
 #endif
 
     LOG_DEBUG("%us until next search", sleepTime / 1000);
@@ -1904,6 +1909,8 @@ int32_t GPS::runOnce()
         // if gps_update_interval is <=10s, GPS never goes off, so we treat that differently
         uint32_t updateInterval = Default::getConfiguredOrDefaultMs(config.position.gps_update_interval);
 #ifdef THINKKIRA
+        updateInterval = ThinkKira::gpsIntervalMs(updateInterval);
+#elif defined(THINKKIRA_GAT) && !HAS_SCREEN
         updateInterval = ThinkKira::gpsIntervalMs(updateInterval);
 #endif
 
