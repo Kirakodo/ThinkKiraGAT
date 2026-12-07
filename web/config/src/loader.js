@@ -458,6 +458,12 @@ function install() {
     ui.info.replaceChildren();
     if (src === "file") return setStatus("Fertig! " + name + " ist installiert. Das Gerät startet neu.", "ok");
     const langOk = await setLangAfterInstall();
+    // Firmware nicht zurück, aber der Update-Anschluss noch da: das Gerät hat die neue Firmware nicht übernommen
+    if (!langOk && (await navigator.serial.getPorts()).some(isBoot))
+      return setStatus(
+        "Das Gerät hat die neue Firmware nicht übernommen und steht noch im Update-Modus (Anzeige „DFU“). Bitte gleich nochmal „Installieren / Aktualisieren“ klicken. Klappt es wieder nicht: unten die Datei „UF2“ herunterladen und aufs Laufwerk des Geräts ziehen.",
+        "bad",
+      );
     setStatus(
       "Fertig! " + name + " ist installiert." + (langOk ? " Sprache: " + (langValue() === "de" ? "Deutsch" : "English") + "." : " Sprache bitte mit „Sprache einstellen“ setzen (Standard: Deutsch)."),
       "ok",
