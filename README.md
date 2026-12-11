@@ -1,12 +1,12 @@
-# ThinkKiraGAT v0.9.5
+# ThinkKiraGAT v0.9.6
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.5 (11.12.2026).** Wetter-Seite: kürzerer Hinweis ohne Daten. 0.9.4: Designer verbindet wieder per USB/Bluetooth. 0.9.3: Neue Seite „Wetter“ (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene GPS-Position. Kommt per Funk von einem ThinkKiraM5 mit WLAN oder über den Konfigurator (Seite „Wetter“). 0.9.2: Knotenliste: alte Knoten verschwinden von selbst (einstellbar), „Knoten suchen“ und „Liste leeren“ am Gerät. 0.9.1: Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
+> **Stand: v0.9.6 (11.12.2026).** Eigenständig: keine Verweise mehr auf andere Projekte. 0.9.5: Wetter-Seite: kürzerer Hinweis ohne Daten. 0.9.4: Designer verbindet wieder per USB/Bluetooth. 0.9.3: Neue Seite „Wetter“ (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene GPS-Position. Kommt per Funk von einem anderen Gerät oder über den Konfigurator (Seite „Wetter“). 0.9.2: Knotenliste: alte Knoten verschwinden von selbst (einstellbar), „Knoten suchen“ und „Liste leeren“ am Gerät. 0.9.1: Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau.
 
 ## Funktionen
 
-- **Funk:** Kira-Funk (wie ThinkKiraM5 und ThinkKiraSX) oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
+- **Funk:** Kira-Funk oder Meshtastic, umschaltbar unter Status → Funk. Vorgabe: Kira-Funk
 - **Seiten:** Start, Nachrichten, Knoten, Navi, Status. Reihenfolge, Startseite und Statuszeile im Designer einstellbar
 - **Nachrichten:** lesen, Schnellantworten, eigene Texte mit T9
 - **Knoten:** Liste mit Entfernung und Empfang, Knoten öffnen und hinführen. Letzte Zeile „Suchen / Liste leeren“: Knoten in Reichweite abfragen, Liste leeren, alte Knoten ausblenden nach 1 h bis 7 Tagen (Standard 24 h)
@@ -14,7 +14,7 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **Routen:** bis 12 Routen mit je 40 Punkten (auf der Webseite geplant), Punkt für Punkt in Luftlinie, am Punkt automatisch weiter
 - **Track:** Weg aufzeichnen (alle 10 s, ab 10 m), bis 5 Tracks mit je 1535 Punkten im internen Speicher
 - **Karte:** eigene Position, Wegpunkte, Ziel und laufender Track zum Zoomen und Verschieben (keine Offline-Karte, kein Speicher-Chip)
-- **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte (auch ThinkKiraM5) mit Alarm und „Hinführen“
+- **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte mit Alarm und „Hinführen“
 - **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
 - **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
 - **Update:** per USB ohne Knopf oder per Bluetooth
@@ -41,8 +41,8 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 | 0.3.x | GPS, Navigation, Wegpunkte |
 | 0.4.x | SOS, Wecker, LED, Energieprofile |
 | 0.5.x | Einstellungen per USB und Bluetooth (Konfigurator „ThinkKira“) |
-| 0.6.x | Design wie ThinkKiraSX, neuer Designer, eigener Bildschirm-Treiber |
-| 0.7.x | Offline-Karte wie ThinkKiraM5, Energieprofil „Automatisch“ |
+| 0.6.x | Neues Design, neuer Designer, eigener Bildschirm-Treiber |
+| 0.7.x | Offline-Karte, Energieprofil „Automatisch“ |
 | 0.8.x | Seite „Karte & Wegpunkte“, Routen, Tracks |
 | 0.9.x | Update nur über den Loader, Tracks im internen Speicher, Aufräumen (keine Offline-Karte: kein Chip) |
 
@@ -72,11 +72,11 @@ Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth.
 
 ## Karte & Wegpunkte
 
-Wie bei ThinkKiraM5, per USB oder Bluetooth: Karte mit Ortssuche, Wegpunkte setzen, Routen planen, Tracks vom Gerät holen und als GPX speichern.
+Per USB oder Bluetooth: Karte mit Ortssuche, Wegpunkte setzen, Routen planen, Tracks vom Gerät holen und als GPX speichern.
 
 ## Designer
 
-Kira-Oberfläche wie bei ThinkKiraSX gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statuszeile, Schnellantworten. Mit Vorschau, ohne Gerät nutzbar. Per USB oder Bluetooth aufs Gerät übertragen.
+Kira-Oberfläche gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statuszeile, Schnellantworten. Mit Vorschau, ohne Gerät nutzbar. Per USB oder Bluetooth aufs Gerät übertragen.
 
 ## Lizenz
 

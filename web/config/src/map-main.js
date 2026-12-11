@@ -1,4 +1,4 @@
-// ThinkKiraGAT Karte & Wegpunkte (wie ThinkKiraM5) – Deutschland-Karte (OpenStreetMap), Wegpunkte per Klick setzen,
+// ThinkKiraGAT Karte & Wegpunkte – Deutschland-Karte (OpenStreetMap), Wegpunkte per Klick setzen,
 // als GPX auf dem PC speichern/laden und mit dem Gerät austauschen (USB, Bluetooth).
 // Einbettung: <div id="tk-gat-map"></div> + dieses Modul. Die Leaflet-Darstellung bringt das Modul selbst mit.
 // SPDX-License-Identifier: GPL-3.0-only
@@ -83,7 +83,7 @@ function onDeviceText(text) {
   renderSide();
 }
 
-// Alle Karten-Funktionen gibt es bei ThinkKiraGAT ab 0.8.0 (die Stufen von ThinkKiraM5 gelten hier nicht)
+// Alle Karten-Funktionen gibt es bei ThinkKiraGAT ab 0.8.0
 const versionAtLeast = (v) => {
   const a = (v ?? "0").split(".").map(Number),
     b = [0, 8, 0];

@@ -42,7 +42,7 @@ bool navRemoveWaypoint(uint32_t id);
 void navFastFor(uint32_t ms); // GPS schnell, z. B. solange die Navi-Seite offen ist
 void navBegin();
 uint32_t gpsIntervalMs(uint32_t configuredMs); // Hook in GPS.cpp
-// Routen (aus der Karte, mit Namen, wie ThinkKiraM5): Punkte nacheinander in Luftlinie ansteuern, am Punkt automatisch weiter.
+// Routen (aus der Karte, mit Namen): Punkte nacheinander in Luftlinie ansteuern, am Punkt automatisch weiter.
 // Gespeichert in /kira/routes.txt („#Name“, dann „name|lat_i|lon_i“ je Punkt).
 constexpr size_t ROUTE_MAX = 40;
 constexpr size_t ROUTES_MAX = 12;

@@ -1,4 +1,4 @@
-// ThinkKira GAT – die letzten Textnachrichten für die eigene Oberfläche + Senden (wie ThinkKiraM5).
+// ThinkKira GAT – die letzten Textnachrichten für die eigene Oberfläche + Senden.
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "mesh/SinglePortModule.h"
@@ -30,7 +30,7 @@ class KiraMessageModule : public SinglePortModule
     uint32_t lastInMs() const { return lastIn; }
     bool send(const char *text, uint32_t to, uint8_t channel = 0);
 
-    // Empfangenes SOS eines anderen Geräts (SOS-Text wie ThinkKiraM5: "... (https://osm.org/?mlat=..&mlon=..)")
+    // Empfangenes SOS eines anderen Geräts (SOS-Text: "... (https://osm.org/?mlat=..&mlon=..)")
     struct Sos {
         uint32_t from = 0;
         int32_t lat = 0, lon = 0;

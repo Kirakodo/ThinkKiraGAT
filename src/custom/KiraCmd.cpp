@@ -1,9 +1,9 @@
-// ThinkKiraGAT – Befehlskanal für den Konfigurator (USB oder Bluetooth), Port 287 wie bei ThinkKiraM5.
+// ThinkKiraGAT – Befehlskanal für den Konfigurator (USB oder Bluetooth), Port 287.
 // Nur vom angeschlossenen Client (nicht über Funk). Antworten gehen als Text auf Port 287 zurück:
 //   "kget"            -> "k|schluessel=wert" je Einstellung, dann "k|end|<version>"
 //   "kset|schluessel=wert" -> "k|ok|schluessel" oder "err|…"; Funkmodus/Energie mit Bluetooth-Wechsel: Neustart
 //   Offline-Karte: gibt es nicht (kein Speicher-Chip), map*-Befehle melden „keine Karte“
-//   Karte & Wegpunkte (Web-Seite wie ThinkKiraM5): get -> m|funk|version · hb -> hb · pos -> P|lat|lon|fix|sats|zeit
+//   Karte & Wegpunkte (Web-Seite): get -> m|funk|version · hb -> hb · pos -> P|lat|lon|fix|sats|zeit
 //   wpl -> p|i|name|lat|lon|zeit … p|end|anzahl|0|ziel|kartefolgt · wpa|name|lat|lon · wpq|… (ohne Antwort) · wpr|i|name
 //   · wpd|i · wpx · wpg|i (als Ziel) · wps|i (nur Liste)
 //   Routen: rtb|Name · rta|name|lat|lon · rte -> R|ok|punkte|routen · rtl -> R|#|Name, R|name|lat|lon …, R|end|routen|aktiv|punkt

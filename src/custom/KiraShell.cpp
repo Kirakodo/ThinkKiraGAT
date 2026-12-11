@@ -41,7 +41,7 @@ namespace ThinkKira
 {
 void setupCmd(); // KiraCmd.cpp
 
-// Karte wie ThinkKiraM5: Meter pro Pixel je Zoomstufe
+// Karte: Meter pro Pixel je Zoomstufe
 static constexpr int MAP_ZOOMS = 6;
 static constexpr uint8_t MAP_ZOOM_DEFAULT = 3;
 static const float MAP_SCALES[MAP_ZOOMS] = {0.4f, 1, 2, 3, 8, 20};
@@ -124,7 +124,7 @@ class Shell : private concurrency::OSThread
         lastInput = millis();
         if (inputBroker)
             inputObserver.observe(inputBroker);
-        bootUntil = millis() + 2000; // Startbild wie ThinkKiraSX
+        bootUntil = millis() + 2000; // Startbild
 #ifdef LED_BLUE
         pinMode(LED_BLUE, OUTPUT);
         setLed(false);
@@ -385,7 +385,7 @@ class Shell : private concurrency::OSThread
         forceTone(false);
     }
 
-    // ---------- Zeichnen (Aufbau und Aussehen wie ThinkKiraSX 0.1.3) ----------
+    // ---------- Zeichnen ----------
     int nodeCount() { return (int)nodes().size(); }
     // Seitenfolge aus dem Design (Reihenfolge, Seiten an/aus; Status immer an)
     int seq(Page *out)
@@ -473,7 +473,7 @@ class Shell : private concurrency::OSThread
                     disp->setPixel(px, 62);
             }
     }
-    // Auswahlliste wie „Antwort wählen“ bei ThinkKiraSX: 4 Zeilen à 11 px, Auswahl invertiert
+    // Auswahlliste: 4 Zeilen à 11 px, Auswahl invertiert
     void list(const std::vector<std::string> &items, int selected)
     {
         disp->setTextAlignment(TEXT_ALIGN_LEFT);
@@ -677,7 +677,7 @@ class Shell : private concurrency::OSThread
     }
     void drawMsg() { view = V_PAGE; }
 
-    // ---------- Wetter (WeatherNow, per Funk vom ThinkKiraM5 oder vom Konfigurator) ----------
+    // ---------- Wetter (WeatherNow, per Funk von einem anderen Gerät oder vom Konfigurator) ----------
     void drawWeather()
     {
         const Weather &w = weather();
@@ -1139,7 +1139,7 @@ class Shell : private concurrency::OSThread
             }
         } else if (offScreen) {
             bigCentered(L("Aus", "Off"), L("Taste drücken = an", "Press button = on"));
-        } else if (toastUntil && millis() < toastUntil) { // Hinweis groß in der Mitte wie ThinkKiraSX
+        } else if (toastUntil && millis() < toastUntil) { // Hinweis groß in der Mitte
             disp->setTextAlignment(TEXT_ALIGN_CENTER);
             disp->setFont(ArialMT_Plain_16);
             disp->drawStringMaxWidth(64, 18, 124, toast);
@@ -1847,12 +1847,12 @@ class Shell : private concurrency::OSThread
             return 0;
         }
 
-        if (ev == INPUT_BROKER_SHUTDOWN) { // Taste lang gehalten: Abschiedsbild wie ThinkKiraSX
+        if (ev == INPUT_BROKER_SHUTDOWN) { // Taste lang gehalten: Abschiedsbild
             offScreen = true;
             draw();
             return 0;
         }
-        // Navigation wie ThinkKiraSX: rechts/Taste = nächste Seite, Mitte = Aktion der Seite (bei ThinkKiraSX „lang drücken“)
+        // Navigation: rechts/Taste = nächste Seite, Mitte = Aktion der Seite
         // Zusätzlich: links = vorige Seite, hoch/runter = Eintrag, DEL = zurück, Zifferntasten 1–4 = Seite, 1 lang = Start
         if (ev == INPUT_BROKER_ANYKEY && c >= '1' && c <= '6') {
             Page sq[P_COUNT];
@@ -2004,7 +2004,7 @@ class Shell : private concurrency::OSThread
             ledFlashUntil = now + 150;
             if (settings().beep)
                 playBeep();
-            if (view == V_PAGE && pageOn(P_MSGS)) { // wie ThinkKiraSX: Nachrichtenseite mit der neuesten zeigen
+            if (view == V_PAGE && pageOn(P_MSGS)) { // Nachrichtenseite mit der neuesten zeigen
                 page = P_MSGS;
                 sel[P_MSGS] = 0;
                 kiraMessages->markRead();

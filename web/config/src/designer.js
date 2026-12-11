@@ -1,4 +1,4 @@
-// ThinkKira GAT Designer: Kira-Oberfläche des OLED (128×64) gestalten, Aufbau und Aussehen wie ThinkKiraSX.
+// ThinkKira GAT Designer: Kira-Oberfläche des OLED (128×64) gestalten.
 // Geht ohne Gerät (Entwurf bleibt im Browser, Export/Import als Datei). Mit Gerät per USB oder Bluetooth:
 // Design laden und übertragen (Befehlskanal Port 287: „kget“, „kset|design=D|…“, ab Firmware 0.6.0).
 // Einbau: <div id="tk-gat-designer"></div>

@@ -1,4 +1,4 @@
-// ThinkKira GAT Loader – aufgebaut wie beim ThinkKiraM5 und ThinkKiraSX: oben die Geräte-Leiste (USB) mit
+// ThinkKira GAT Loader – oben die Geräte-Leiste (USB) mit
 // „Installieren / Aktualisieren“, „Gerät auslesen“, „Backup erstellen“, „Backup zurückspielen“, darunter
 // Firmware-Auswahl und „Gerät vorher komplett löschen“ (standardmäßig aus).
 // Das GAT562 (nRF52840) hat keinen erreichbaren Reset-Knopf und kein WLAN. Daher:

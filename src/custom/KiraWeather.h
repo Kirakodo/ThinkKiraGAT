@@ -1,5 +1,5 @@
 // ThinkKiraGAT – Wetter von WeatherNow (Kurzzeile "W1|…", siehe WeatherNow-Server format=kira).
-// Kommt per Funk von einem ThinkKiraM5 (Port 288, Anfrage "WQ|lat|lon") oder vom Konfigurator ("wx|W1|…" auf Port 287).
+// Kommt per Funk von einem anderen Gerät mit Internet (Port 288, Anfrage "WQ|lat|lon") oder vom Konfigurator ("wx|W1|…" auf Port 287).
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <stdint.h>

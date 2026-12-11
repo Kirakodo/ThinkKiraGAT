@@ -1,6 +1,6 @@
 // ThinkKira GAT Konfigurator – alle Einstellungen des GAT562 30S T9 per USB (Web Serial) oder Bluetooth (Web Bluetooth).
 // Die Firmware spricht das Meshtastic-Protokoll: Einstellungen kommen und gehen als Meshtastic-Config.
-// Kein WLAN-Teil (das Gerät hat kein WLAN). Komplett auf Deutsch. Grundlage: Konfigurator von ThinkKira M5.
+// Kein WLAN-Teil (das Gerät hat kein WLAN). Komplett auf Deutsch.
 // Einbettung: <div id="tk-gat-config"></div> + dieses Modul + CSS.
 // SPDX-License-Identifier: GPL-3.0-only
 import "./shim.js";
@@ -393,7 +393,7 @@ function pageKira() {
     group(
       "Bedienung",
       hint("Einstellungen der ThinkKira-Oberfläche am Gerät (Firmware " + (k.version ?? "?") + ")."),
-      row("Funk (Gerät startet neu)", sel("radio", [["kira", "Kira-Funk (wie ThinkKiraM5/ThinkKiraSX)"], ["meshtastic", "Meshtastic"]])),
+      row("Funk (Gerät startet neu)", sel("radio", [["kira", "Kira-Funk"], ["meshtastic", "Meshtastic"]])),
       row("Sprache", sel("lang", [["de", "Deutsch"], ["en", "English"]])),
       row("Anzeige aus nach", sel("lightoff", [[0, "15 s"], [1, "30 s"], [2, "1 min"], [3, "5 min"], [4, "nie"]])),
       row("Töne", sel("beep", [[1, "an"], [0, "aus"]])),
@@ -417,7 +417,7 @@ function pageKira() {
 
 // ---------- Wetter (WeatherNow-Server, format=kira) ----------
 // Holt das Wetter für die Position des Geräts über firmware.php (der Server hat ein eigenes Zertifikat) und schickt die
-// Kurzzeile per „wx|W1|…“ ans Gerät. Unterwegs kommt das Wetter per Funk von einem ThinkKiraM5.
+// Kurzzeile per „wx|W1|…“ ans Gerät. Unterwegs kann das Wetter auch per Funk kommen (Port 288).
 const WX_KEY = "thinkkira-gat-weather";
 const wxCfg = () => {
   try {
@@ -470,7 +470,7 @@ function pageWeather() {
   return grid(
     group(
       "WeatherNow",
-      hint("Holt das Wetter für die GPS-Position des Geräts von deinem WeatherNow-Server und zeigt es am Gerät auf der Seite „Wetter“. Unterwegs schickt ein ThinkKiraM5 mit WLAN das Wetter per Funk (alle 30 Min, wenn das Gerät fragt)."),
+      hint("Holt das Wetter für die GPS-Position des Geräts von deinem WeatherNow-Server und zeigt es am Gerät auf der Seite „Wetter“."),
       el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "Server-Adresse"), server),
       el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "API-Token"), token),
       hint("Token in der AMP-Konsole des WeatherNow-Servers anlegen: apitoken neu thinkkira. Adresse und Token bleiben nur in diesem Browser."),

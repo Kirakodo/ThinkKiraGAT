@@ -53,7 +53,7 @@ ProcessMessage KiraMessageModule::handleReceived(const meshtastic_MeshPacket &mp
     return ProcessMessage::CONTINUE; // andere Module (App) bekommen die Nachricht auch
 }
 
-// SOS-Text wie ThinkKiraM5: "<Text> bei 52.40000, 13.00000 (https://osm.org/?mlat=52.40000&mlon=13.00000)" bzw.
+// SOS-Text (Kira-Format): "<Text> bei 52.40000, 13.00000 (https://osm.org/?mlat=52.40000&mlon=13.00000)" bzw.
 // "<Text> - Position unbekannt (kein GPS)"; Ende: "SOS beendet - alles in Ordnung."
 void KiraMessageModule::checkSos(const meshtastic_MeshPacket &mp)
 {

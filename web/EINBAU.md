@@ -47,7 +47,7 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 
 - Braucht kein Gerät. Entwurf bleibt im Browser, Export/Import als `thinkkira-gat-design.json`.
 
-## Karte & Wegpunkte (Karte `Karte.php`, wie bei ThinkKiraM5)
+## Karte & Wegpunkte (Karte `Karte.php`)
 
 ```html
 <div id="tk-gat-map"></div>

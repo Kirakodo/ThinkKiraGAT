@@ -1,4 +1,4 @@
-// ThinkKiraGAT – schlanke Geräteverbindung (USB, Bluetooth) für ThinkKira-Befehle auf Port 287 (aus ThinkKiraM5, ohne WLAN).
+// ThinkKiraGAT – schlanke Geräteverbindung (USB, Bluetooth) für ThinkKira-Befehle auf Port 287.
 // Genutzt von der Seite „Karte & Wegpunkte“.
 // SPDX-License-Identifier: GPL-3.0-only
 import "./shim.js";

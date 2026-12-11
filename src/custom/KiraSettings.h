@@ -1,4 +1,4 @@
-// ThinkKira GAT – eigene Einstellungen (LittleFS /kira/settings.txt, Zeilen "schluessel=wert"), Aufbau wie ThinkKiraM5.
+// ThinkKira GAT – eigene Einstellungen (LittleFS /kira/settings.txt, Zeilen "schluessel=wert").
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include <stddef.h>
@@ -9,19 +9,19 @@ namespace ThinkKira
 
 enum RadioMode : uint8_t { RADIO_MESHTASTIC = 0, RADIO_KIRA = 1 };
 
-// Sync-Words wie ThinkKiraM5: Meshtastic 0x2B, Kira-Funk 0x24 (so funken GAT und M5 im Kira-Funk zusammen)
+// Sync-Words: Meshtastic 0x2B, Kira-Funk 0x24
 constexpr uint8_t SYNC_MESHTASTIC = 0x2b;
 constexpr uint8_t SYNC_KIRA = 0x24;
 
 enum SosKey : uint8_t { SOS_KEY_OFF = 0, SOS_KEY_HASH = 1, SOS_KEY_STAR = 2, SOS_KEY_ZERO = 3 };
 
 struct Settings {
-    RadioMode radioMode = RADIO_KIRA; // Vorgabe wie M5: Kira-Funk
+    RadioMode radioMode = RADIO_KIRA; // Vorgabe: Kira-Funk
     uint8_t lang = 0;                 // 0 Deutsch, 1 Englisch
     uint8_t lightOff = 1;             // Anzeige aus nach: 0 15 s, 1 30 s, 2 1 min, 3 5 min, 4 nie
     uint8_t beep = 1;                 // Tastenton / Nachrichtenton
     char replies[170] = "OK;Ja;Nein;Bin unterwegs;Komme gleich;Alles gut;Wo bist du?;Brauche Hilfe";
-    // SOS (Text wie bei ThinkKiraM5, damit sich die Geräte gegenseitig erkennen)
+    // SOS (fester Text, damit sich Kira-Geräte gegenseitig erkennen)
     uint8_t sosKey = SOS_KEY_HASH; // Taste lang drücken = SOS (mit 5 s Countdown)
     char sosText[48] = "SOS! Notfall";
     uint8_t leds = 1; // blaue LED: Nachricht, SOS, Wecker
@@ -29,12 +29,12 @@ struct Settings {
     // Wecker
     uint8_t alarmOn = 0, alarmH = 7, alarmM = 0;
     uint8_t alarmDays = 0x1F; // Bit 0 Mo … Bit 6 So, 0 = einmalig
-    // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an), 5 Karte, 6 Wetter
+    // Design (Designer): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an), 5 Karte, 6 Wetter
     char order[8] = "0123546";
     char pages[8] = "0123456";
     uint16_t nodeAge = 24; // Knoten ausblenden/löschen, wenn so viele Stunden nicht gehört (0 = nie)
     uint16_t arrive = 20;  // Ankunft am Ziel/Routenpunkt in m (5–500)
-    uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie (wie ThinkKiraM5)
+    uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie
     char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis
     char bar[6] = "pik";    // i Akku-Symbol, p Akku %, m Nachrichten, k Knoten
 };
