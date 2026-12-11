@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.9.3
+# ThinkKiraGAT v0.9.4
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.3 (11.12.2026).** Neue Seite „Wetter“ (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene GPS-Position. Kommt per Funk von einem ThinkKiraM5 mit WLAN oder über den Konfigurator (Seite „Wetter“). 0.9.2: Knotenliste: alte Knoten verschwinden von selbst (einstellbar), „Knoten suchen“ und „Liste leeren“ am Gerät. 0.9.1: Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
+> **Stand: v0.9.4 (11.12.2026).** Designer verbindet wieder per USB/Bluetooth. 0.9.3: Neue Seite „Wetter“ (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene GPS-Position. Kommt per Funk von einem ThinkKiraM5 mit WLAN oder über den Konfigurator (Seite „Wetter“). 0.9.2: Knotenliste: alte Knoten verschwinden von selbst (einstellbar), „Knoten suchen“ und „Liste leeren“ am Gerät. 0.9.1: Tracks werden wieder aufgezeichnet (im internen Speicher, bleiben bei Updates erhalten). Kartenseite am Gerät zeigt Position, Wegpunkte, Ziel und laufenden Track (ohne Kartenhintergrund: das GAT562 hat keinen Kartenspeicher-Chip). Firmware und Konfigurator aufgeräumt. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, SOS und Wecker. Bedienung und Aussehen wie ThinkKiraSX, Funktionen wie ThinkKiraM5 (ohne WLAN). Meshtastic läuft nur noch als Funk-Unterbau.
 
 ## Funktionen
 
