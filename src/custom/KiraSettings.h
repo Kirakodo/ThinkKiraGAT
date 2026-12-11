@@ -29,9 +29,9 @@ struct Settings {
     // Wecker
     uint8_t alarmOn = 0, alarmH = 7, alarmM = 0;
     uint8_t alarmDays = 0x1F; // Bit 0 Mo … Bit 6 So, 0 = einmalig
-    // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an), 5 Karte
-    char order[8] = "012354";
-    char pages[8] = "012345";
+    // Design (Designer, wie ThinkKiraSX): Seiten 0 Start, 1 Nachrichten, 2 Knoten, 3 Navi, 4 Status (immer an), 5 Karte, 6 Wetter
+    char order[8] = "0123546";
+    char pages[8] = "0123456";
     uint16_t nodeAge = 24; // Knoten ausblenden/löschen, wenn so viele Stunden nicht gehört (0 = nie)
     uint16_t arrive = 20;  // Ankunft am Ziel/Routenpunkt in m (5–500)
     uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie (wie ThinkKiraM5)

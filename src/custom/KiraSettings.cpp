@@ -15,12 +15,13 @@ static Settings current;
 static bool loaded = false;
 static const char *PATH = "/kira/settings.txt";
 static bool toneForced = false;
-static bool addMapPage = false;
+static char addPages[4] = {0}; // neue Seiten aus „order“-Ergänzung, die auch in „pages“ dazukommen
 static void finishMapMigration()
 {
-    if (addMapPage && !strchr(current.pages, '5') && strlen(current.pages) < sizeof(current.pages) - 1)
-        strcat(current.pages, "5");
-    addMapPage = false;
+    for (const char *c = addPages; *c; c++)
+        if (!strchr(current.pages, *c) && strlen(current.pages) < sizeof(current.pages) - 1)
+            strncat(current.pages, c, 1);
+    addPages[0] = 0;
 }
 
 bool toneAllowed()
@@ -40,13 +41,19 @@ static void keepChars(char *dst, size_t n, const char *val, const char *allowed,
     for (const char *c = val; *c && k < n - 1 && k < sizeof(b) - 1; c++)
         if (strchr(allowed, *c) && !strchr(b, *c))
             b[k++] = *c;
-    if (full && k + 1 == strlen(allowed) && !strchr(b, '5')) { // Einstellung von vor 0.7.0: Karte vor Status einreihen
-        char *st = strchr(b, '4');
-        size_t at = st ? (size_t)(st - b) : k;
-        memmove(b + at + 1, b + at, k - at + 1);
-        b[at] = '5';
-        k++;
-        addMapPage = true; // nach „pages“ ergänzen (steht in der Datei dahinter)
+    // Einstellung von früher: fehlende Seiten ergänzen (Karte vor Status, ab 0.9.3 Wetter hinten) und auch einschalten
+    if (full && k >= 5 && k < strlen(allowed)) {
+        for (const char *c = allowed; *c; c++) {
+            if (strchr(b, *c))
+                continue;
+            char *st = *c == '5' ? strchr(b, '4') : nullptr;
+            size_t at = st ? (size_t)(st - b) : k;
+            memmove(b + at + 1, b + at, k - at + 1);
+            b[at] = *c;
+            k++;
+            if (strlen(addPages) < sizeof(addPages) - 1)
+                strncat(addPages, c, 1);
+        }
     }
     if (full && k != strlen(allowed))
         return;
@@ -91,9 +98,9 @@ static bool parseLine(char *s)
     } else if (!strcmp(key, "mapfollow"))
         current.mapFollow = (uint8_t)(atoi(val) % 3);
     else if (!strcmp(key, "order"))
-        keepChars(current.order, sizeof(current.order), val, "012345", true);
+        keepChars(current.order, sizeof(current.order), val, "0123456", true);
     else if (!strcmp(key, "pages"))
-        keepChars(current.pages, sizeof(current.pages), val, "012345", false);
+        keepChars(current.pages, sizeof(current.pages), val, "0123456", false);
     else if (!strcmp(key, "start"))
         keepChars(current.start, sizeof(current.start), val, "nckmlsbuh", false);
     else if (!strcmp(key, "bar"))
@@ -191,8 +198,8 @@ bool setDesign(const char *line)
     }
     if (n < 6 || strcmp(f[0], "D"))
         return false;
-    keepChars(current.order, sizeof(current.order), f[1], "012345", true);
-    keepChars(current.pages, sizeof(current.pages), f[2], "012345", false);
+    keepChars(current.order, sizeof(current.order), f[1], "0123456", true);
+    keepChars(current.pages, sizeof(current.pages), f[2], "0123456", false);
     keepChars(current.start, sizeof(current.start), f[3], "nckmlsbuh", false);
     keepChars(current.bar, sizeof(current.bar), f[4], "ipmk", false);
     finishMapMigration();

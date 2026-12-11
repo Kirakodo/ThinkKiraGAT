@@ -42,6 +42,49 @@ function tk_latest_tag($dir)
     return is_file($f) ? trim(file_get_contents($f)) : null; // GitHub nicht erreichbar: letzter bekannter Stand
 }
 
+// Wetter für den Konfigurator (Seite „Wetter“): fragt den eigenen WeatherNow-Server (format=kira) und gibt nur die
+// Kurzzeile „W1|…“ zurück. POST JSON {server, token, lat, lon}. Der Server hat ein eigenes Zertifikat (keine Prüfung).
+if (isset($_GET['weather'])) {
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-store');
+    $in = json_decode((string) file_get_contents('php://input'), true);
+    $server = rtrim((string) ($in['server'] ?? ''), '/');
+    $token = (string) ($in['token'] ?? '');
+    $lat = (float) ($in['lat'] ?? 0);
+    $lon = (float) ($in['lon'] ?? 0);
+    if (!preg_match('#^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$#', $server) || !preg_match('/^[A-Za-z0-9_\-]{8,100}$/', $token)
+        || abs($lat) > 90 || abs($lon) > 180 || ($lat == 0 && $lon == 0)) {
+        http_response_code(400);
+        exit('Server-Adresse, Token oder Position fehlt');
+    }
+    $ch = curl_init($server . '/api/v1/weather?format=kira&lat=' . round($lat, 4) . '&lon=' . round($lon, 4));
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 30,
+        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYHOST => 0,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token],
+        CURLOPT_USERAGENT => 'ThinkKira-GAT',
+    ]);
+    $data = curl_exec($ch);
+    $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($data === false || $status === 0) {
+        http_response_code(502);
+        exit('WeatherNow-Server nicht erreichbar');
+    }
+    if ($status === 401 || $status === 429) {
+        http_response_code(403);
+        exit($status === 401 ? 'API-Token falsch' : 'Zu viele Fehlversuche, später nochmal');
+    }
+    if ($status !== 200 || strncmp($data, 'W1|', 3) !== 0) {
+        http_response_code(502);
+        exit('Antwort ungültig (HTTP ' . $status . '), WeatherNow-Server ab 1.3.1 nötig');
+    }
+    exit(substr($data, 0, 300));
+}
+
 $asset = $_GET['asset'] ?? '';
 $release = 'latest/download';
 $url = null;

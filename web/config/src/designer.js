@@ -9,7 +9,7 @@ import { TransportSerial } from "./serial.js";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 
 const KEY = "thinkkira-gat-design";
-const PAGES = ["Start", "Nachrichten", "Knoten", "Navi", "Status", "Karte"];
+const PAGES = ["Start", "Nachrichten", "Knoten", "Navi", "Status", "Karte", "Wetter"];
 const STATUS = 4;
 const WIDGETS = {
   n: "Gerätename (groß)",
@@ -28,8 +28,8 @@ const MAX_REPLY_LEN = 24;
 const MAX_REPLIES_TOTAL = 169; // Speicher im Gerät
 const KIRA_PORT = 287;
 const DEFAULT = {
-  order: "012354",
-  pages: "012345",
+  order: "0123546",
+  pages: "0123456",
   start: "nkm",
   bar: "pik",
   replies: ["OK", "Ja", "Nein", "Bin unterwegs", "Komme gleich", "Alles gut", "Wo bist du?", "Brauche Hilfe"],
@@ -65,10 +65,12 @@ const uniq = (s, allowed) => [...new Set(String(s ?? ""))].filter((c) => allowed
 function normalize(x) {
   const d = copy(DEFAULT);
   if (!x || typeof x !== "object") return d;
-  let order = uniq(x.order, "012345");
-  if (order.length === 5 && !order.includes("5")) order = order.replace("4", "54"); // Design von vor 0.7.0
-  if (order.length === 6) d.order = order;
-  d.pages = uniq(x.pages ?? d.pages, "012345");
+  let order = uniq(x.order, "0123456");
+  let pages = uniq(x.pages ?? d.pages, "0123456");
+  if (order.length === 5 && !order.includes("5")) (order = order.replace("4", "54")), (pages += "5"); // Design von vor 0.7.0
+  if (order.length === 6 && !order.includes("6")) (order += "6"), (pages += "6"); // Design von vor 0.9.3: Wetter-Seite dazu
+  if (order.length === 7) d.order = order;
+  d.pages = uniq(pages, "0123456");
   if (!d.pages.includes("4")) d.pages += "4";
   if (typeof x.start === "string") d.start = uniq(x.start, Object.keys(WIDGETS).join(""));
   if (typeof x.bar === "string") d.bar = uniq(x.bar, Object.keys(BAR).join(""));
@@ -357,6 +359,19 @@ function drawPreview(cv) {
     text(46, 25, "850 m");
     font(10);
     text(46, 44, "Norden oben");
+  } else if (page === 6) {
+    // Wetter (WeatherNow): Temperatur, Beschreibung, Wind, Regen der nächsten 2 Std.
+    bar("Berlin");
+    font(16);
+    text(0, 13, "6°");
+    font(10);
+    text(127, 13, "Bedeckt", "right");
+    text(127, 23, "gef. 3°  2/8°", "right");
+    text(0, 33, "Wind 14 km/h  81%");
+    text(127, 33, "14:05", "right");
+    text(0, 43, "Regen in 25 Min");
+    g.fillRect(4, 60, 120, 1);
+    "000001234432100000000000".split("").forEach((c, i) => c > "0" && g.fillRect(4 + i * 5, 60 - Number(c), 4, Number(c)));
   } else if (page === 5) {
     // Karte: Straßen, Ortsname, eigene Position, Maßstab
     const line = (pts, w = 1) => {

@@ -163,8 +163,13 @@ function kiraLine(t) {
   } else if (t.startsWith("k|")) {
     const i = t.indexOf("=");
     if (i > 2) kiraBuf[t.slice(2, i)] = t.slice(i + 1);
-  } else if (t.startsWith("err|")) toast("Gerät: " + t.slice(4), true);
+  } else if (t.startsWith("P|")) {
+    const [, la, lo] = t.split("|").map(Number);
+    posWaiters.splice(0).forEach((r) => r(la || lo ? { lat: la / 1e7, lon: lo / 1e7 } : null));
+  } else if (t === "x|ok") toast("Wetter ist auf dem Gerät (Seite „Wetter“).");
+  else if (t.startsWith("err|")) toast("Gerät: " + t.slice(4), true);
 }
+const posWaiters = [];
 function kiraSend(text) {
   return state.device?.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
 }
@@ -275,6 +280,7 @@ const PAGES = [
   { id: "device", title: "Gerät", ic: "fa-microchip" },
   { id: "messages", title: "Nachrichten", ic: "fa-envelope" },
   { id: "nodes", title: "Knoten", ic: "fa-users" },
+  { id: "weather", title: "Wetter", ic: "fa-cloud-sun-rain" },
   { id: "channels", title: "Kanäle", ic: "fa-comments" },
   { id: "cfg:lora", title: "Funk", ic: "fa-broadcast-tower" },
   { id: "cfg:position", title: "GPS", ic: "fa-map-marker-alt" },
@@ -406,6 +412,71 @@ function pageKira() {
     ),
     group("Schnellantworten", hint("Eine Antwort pro Zeile, zusammen höchstens 169 Zeichen. Am Gerät: Nachrichten → Mitte."), replies,
       btn("Alles speichern", save, "primary", "fa-save"), btn("Neu laden", () => kiraSend("kget"), "outline-secondary", "fa-sync")),
+  );
+}
+
+// ---------- Wetter (WeatherNow-Server, format=kira) ----------
+// Holt das Wetter für die Position des Geräts über firmware.php (der Server hat ein eigenes Zertifikat) und schickt die
+// Kurzzeile per „wx|W1|…“ ans Gerät. Unterwegs kommt das Wetter per Funk von einem ThinkKiraM5.
+const WX_KEY = "thinkkira-gat-weather";
+const wxCfg = () => {
+  try {
+    return JSON.parse(localStorage.getItem(WX_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+function devicePos() {
+  return new Promise((res) => {
+    posWaiters.push(res);
+    kiraSend("pos");
+    setTimeout(() => {
+      const i = posWaiters.indexOf(res);
+      if (i >= 0) posWaiters.splice(i, 1), res(undefined);
+    }, 4000);
+  });
+}
+function pageWeather() {
+  const c = wxCfg();
+  const input = (v, ph, type = "text") => el("input", { class: "form-control form-control-sm", type, value: v ?? "", placeholder: ph, autocomplete: "off" });
+  const server = input(c.server, "https://adresse:8780");
+  const token = input(c.token, "wn_…", "password");
+  const out = el("pre", { class: "small bg-light border rounded p-2 mb-0", hidden: !state.wxLine }, state.wxLine ?? "");
+  const fetchSend = async () => {
+    const cfg = { server: server.value.trim().replace(/\/+$/, ""), token: token.value.trim() };
+    if (!/^https?:\/\//.test(cfg.server) || !cfg.token) return toast("Bitte Server-Adresse (mit https://) und API-Token eintragen.", true);
+    localStorage.setItem(WX_KEY, JSON.stringify(cfg));
+    if (!state.device) return toast("Bitte zuerst das Gerät verbinden.", true);
+    let pos = await devicePos();
+    if (pos === undefined) {
+      const p = state.nodes.get(state.myNodeNum)?.position;
+      pos = p?.latitudeI ? { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7 } : null;
+    }
+    if (!pos) return toast("Das Gerät hat noch keine GPS-Position. Kurz nach draußen und es erneut versuchen.", true);
+    const url = new URL(import.meta.url);
+    url.search = "?weather=1";
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...cfg, ...pos }) });
+      const t = (await r.text()).trim();
+      if (!r.ok || !t.startsWith("W1|")) return toast("Wetter: " + (t || "HTTP " + r.status), true);
+      state.wxLine = t;
+      out.textContent = t;
+      out.hidden = false;
+      await kiraSend("wx|" + t);
+    } catch (e) {
+      toast("Wetter: " + fehlerText(e), true);
+    }
+  };
+  return grid(
+    group(
+      "WeatherNow",
+      hint("Holt das Wetter für die GPS-Position des Geräts von deinem WeatherNow-Server und zeigt es am Gerät auf der Seite „Wetter“. Unterwegs schickt ein ThinkKiraM5 mit WLAN das Wetter per Funk (alle 30 Min, wenn das Gerät fragt)."),
+      el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "Server-Adresse"), server),
+      el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "API-Token"), token),
+      hint("Token in der AMP-Konsole des WeatherNow-Servers anlegen: apitoken neu thinkkira. Adresse und Token bleiben nur in diesem Browser."),
+      btn("Wetter holen und ans Gerät senden", fetchSend, "primary", "fa-cloud-download-alt"),
+    ),
+    group("Zuletzt gesendet", out, state.wxLine ? null : hint("Noch nichts gesendet.")),
   );
 }
 
@@ -552,6 +623,7 @@ function pageContent() {
   if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)));
   if (p === "modules") return pageModules();
   if (p === "kira") return pageKira();
+  if (p === "weather") return pageWeather();
   if (p === "system") return pageSystem();
   return null;
 }

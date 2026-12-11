@@ -9,12 +9,14 @@
 //   Routen: rtb|Name · rta|name|lat|lon · rte -> R|ok|punkte|routen · rtl -> R|#|Name, R|name|lat|lon …, R|end|routen|aktiv|punkt
 //   · rtd|Name ("" = alle) · rts|nr|ab (Route starten, ab 0) · Tracks: trk[|id] -> t|stück … t|end|punkte · tls -> tk|id|start|punkte|läuft … tk|end
 //   · trc[|id] (löschen) · tron / troff (Aufzeichnung) · mapfollow|n · arrive|m
+//   Wetter: wx|W1|… (Zeile von WeatherNow format=kira) -> x|ok
 // SPDX-License-Identifier: GPL-3.0-only
 #include "configuration.h"
 #if defined(THINKKIRA_GAT) && !HAS_SCREEN
 #include "GPSStatus.h"
 #include "KiraTrack.h"
 #include "KiraNav.h"
+#include "KiraWeather.h"
 #include "WaypointStore.h"
 #include "mesh/generated/meshtastic/mesh.pb.h"
 #include <pb_encode.h>
@@ -106,6 +108,8 @@ class KiraCmdModule : public SinglePortModule
             saveSettings();
             sendWaypoints();
         }
+        else if (!strncmp(cmd, "wx|", 3)) // Wetter vom Konfigurator (WeatherNow format=kira)
+            reply(weatherSet(cmd + 3, 0) ? "x|ok" : "err|Wetterzeile ungültig");
         else if (!strncmp(cmd, "wp", 2))
             waypointCommand(cmd);
         else

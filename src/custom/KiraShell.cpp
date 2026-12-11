@@ -7,6 +7,7 @@
 #include "KiraMessages.h"
 #include "KiraTrack.h"
 #include "KiraNav.h"
+#include "KiraWeather.h"
 #include "KiraPower.h"
 #include "modules/PositionModule.h"
 #include "WaypointStore.h"
@@ -132,7 +133,7 @@ class Shell : private concurrency::OSThread
     }
 
   private:
-    enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_MAP, P_COUNT };
+    enum Page : uint8_t { P_START, P_MSGS, P_NODES, P_NAV, P_STATUS, P_MAP, P_WEATHER, P_COUNT };
     enum View : uint8_t { V_PAGE, V_MSG, V_NODE, V_MENU, V_EDIT };
     enum MenuId : uint8_t { M_REPLY, M_SET, M_RADIO, M_LANG, M_LIGHT, M_POWER, M_NAV, M_WP_GO, M_NODE_GO, M_WP_DEL, M_NODE,
                            M_PROFILE, M_SOSKEY, M_ALARM, M_ALARM_DAYS, M_SOS, M_SOS_IN, M_MAP, M_ROUTE_GO, M_NODES };
@@ -676,6 +677,70 @@ class Shell : private concurrency::OSThread
     }
     void drawMsg() { view = V_PAGE; }
 
+    // ---------- Wetter (WeatherNow, per Funk vom ThinkKiraM5 oder vom Konfigurator) ----------
+    void drawWeather()
+    {
+        const Weather &w = weather();
+        statusBar(w.valid && w.place[0] ? w.place : L("Wetter", "Weather"));
+        char l[48], r[32];
+        if (!w.valid) {
+            disp->setTextAlignment(TEXT_ALIGN_CENTER);
+            disp->drawString(64, 16, L("Noch keine Wetterdaten", "No weather data yet"));
+            disp->drawString(64, 28, weatherAskedMs() ? L("angefragt ...", "requested ...") : L("Mitte = abfragen", "Center = request"));
+            disp->drawString(64, 40, L("über ThinkKiraM5/Konfig.", "via ThinkKiraM5/config"));
+            disp->setTextAlignment(TEXT_ALIGN_LEFT);
+            return;
+        }
+        disp->setFont(ArialMT_Plain_16);
+        if (w.temp != WX_NONE)
+            snprintf(l, sizeof(l), "%d°", w.temp);
+        else
+            snprintf(l, sizeof(l), "-");
+        disp->drawString(0, 13, l);
+        disp->setFont(ArialMT_Plain_10);
+        disp->setTextAlignment(TEXT_ALIGN_RIGHT);
+        disp->drawString(127, 13, w.desc);
+        r[0] = 0;
+        if (w.tmin != WX_NONE && w.tmax != WX_NONE)
+            snprintf(r, sizeof(r), "%d/%d°", w.tmin, w.tmax);
+        if (w.feel != WX_NONE)
+            snprintf(l, sizeof(l), L("gef. %d°  %s", "feels %d°  %s"), w.feel, r);
+        else
+            snprintf(l, sizeof(l), "%s", r);
+        disp->drawString(127, 23, l);
+        disp->setTextAlignment(TEXT_ALIGN_LEFT);
+        // Wind, Feuchte | Uhrzeit der Daten
+        l[0] = 0;
+        if (w.wind != WX_NONE)
+            snprintf(l, sizeof(l), "%s %d km/h", L("Wind", "Wind"), w.wind);
+        if (w.hum != WX_NONE)
+            snprintf(l + strlen(l), sizeof(l) - strlen(l), "  %d%%", w.hum);
+        r[0] = 0;
+        if (w.time) {
+            time_t tt = w.time;
+            struct tm tm;
+            localtime_r(&tt, &tm);
+            snprintf(r, sizeof(r), "%02d:%02d", tm.tm_hour, tm.tm_min);
+        }
+        lr(33, l, r);
+        if (w.rainText[0])
+            strFit(0, 43, w.rainText, 127);
+        else if (w.risk != WX_NONE) {
+            snprintf(l, sizeof(l), L("Regenrisiko heute %d%%", "Rain chance today %d%%"), w.risk);
+            disp->drawString(0, 43, l);
+        }
+        // Regen der nächsten 2 Std.: 24 Balken à 5 min
+        int n = strlen(w.bars);
+        disp->drawHorizontalLine(4, 60, 120);
+        for (int i = 0; i < n && i < 24; i++) {
+            int h = w.bars[i] - '0';
+            if (h > 0)
+                disp->fillRect(4 + i * 5, 60 - h, 4, h);
+        }
+        for (int m = 0; m <= 24; m += 6) // Striche alle 30 min
+            disp->setPixel(4 + m * 5 - (m == 24 ? 1 : 0), 61);
+    }
+
     // ---------- Karte: Position, Wegpunkte, Ziel und laufender Track (ohne Kartenhintergrund, kein Speicher-Chip) ----------
     // Kartenmitte: frei verschoben, sonst eigene Position, sonst Mitte der Karte
     bool mapCenter(int32_t &lat, int32_t &lon)
@@ -1107,6 +1172,8 @@ class Shell : private concurrency::OSThread
                     drawNav();
                 else if (page == P_MAP)
                     drawMap();
+                else if (page == P_WEATHER)
+                    drawWeather();
                 else
                     drawStatus();
             }
@@ -1909,6 +1976,8 @@ class Shell : private concurrency::OSThread
                 openSettings();
             } else if (page == P_MAP) {
                 openMapMenu();
+            } else if (page == P_WEATHER) {
+                showToast(weatherRequest() ? L("Wetter angefragt", "Weather requested") : L("Keine GPS-Position", "No GPS position"));
             }
         }
         if (page == P_MSGS && kiraMessages)
@@ -2002,6 +2071,7 @@ class Shell : private concurrency::OSThread
             openMenu(M_SOS_IN, tbuf, {L("Hinführen", "Navigate"), L("Antworten", "Reply"), backItem()}, V_PAGE);
             toastUntil = 0;
         }
+        weatherTick();
         checkAlarm(now);
         ledTick(now);
         uint32_t off = lightOffMs();
@@ -2020,6 +2090,7 @@ void setupShell(uint8_t i2cAddress, int oledType)
     if (!kiraMessages)
         kiraMessages = new KiraMessageModule();
     navBegin();
+    weatherBegin();
     setupCmd();
     if (!shell && i2cAddress)
         shell = new Shell(i2cAddress, oledType);
