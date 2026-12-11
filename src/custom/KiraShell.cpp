@@ -687,7 +687,6 @@ class Shell : private concurrency::OSThread
             disp->setTextAlignment(TEXT_ALIGN_CENTER);
             disp->drawString(64, 16, L("Noch keine Wetterdaten", "No weather data yet"));
             disp->drawString(64, 28, weatherAskedMs() ? L("angefragt ...", "requested ...") : L("Mitte = abfragen", "Center = request"));
-            disp->drawString(64, 40, L("per Funk oder Konfigurator", "via radio or configurator"));
             disp->setTextAlignment(TEXT_ALIGN_LEFT);
             return;
         }
