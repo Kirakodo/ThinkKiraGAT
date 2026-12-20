@@ -12,6 +12,7 @@ import { create, toJson, fromJson, clone } from "@bufbuild/protobuf";
 import { renderMessage, el, group, fehlerText, deFehler } from "./form.js";
 import { SECTION_LABELS } from "./labels.js";
 import { deviceBar, showMsg, appSeiten } from "./devicebar.js";
+import { fuerAlleKnopf, einstellungen } from "./fueralle.js";
 
 const P = Protobuf;
 const STATUS_CONFIGURED = 7;
@@ -252,6 +253,11 @@ async function restoreBackup(file) {
 // ---------- Bausteine ----------
 const icon = (name) => el("i", { class: "fas " + name + " me-1" });
 const btn = (text, onclick, kind = "primary", ic) => el("button", { type: "button", class: "btn btn-sm btn-" + kind + " me-2 mt-2", onclick }, ic ? icon(ic) : null, text);
+// „Für alle übernehmen“ (nur im ThinkKira-Programm mit mehreren verbundenen Geräten): fn(d) setzt die Einstellung
+const fuerAlle = (was, fn) => fuerAlleKnopf({ was, hier: () => withEdit(fn), senden: einstellungen(fn), klasse: "me-2 mt-2" });
+const configSetzen = (section) => (d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: state.config[section] } }));
+const moduleSetzen = (section) => (d) =>
+  d.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: section, value: state.moduleConfig[section] } }));
 const grid = (...cols) => el("div", { class: "row g-3 mb-3" }, ...cols.filter(Boolean).map((c) => el("div", { class: "col-lg-6" }, c)));
 const hint = (t) => el("div", { class: "form-text mb-2" }, t);
 const hex = (n) => "!" + (n >>> 0).toString(16).padStart(8, "0");
@@ -332,6 +338,8 @@ function configBox(section) {
     HINTS[section] ? hint(HINTS[section]) : null,
     renderMessage(schema, msg, { skip: HIDE[section] ?? [] }),
     btn("Speichern", () => saveConfig(section), "primary", "fa-save"),
+    // WLAN (Adresse, Passwort) und Sicherheit (Schlüssel) gehören zu genau einem Gerät
+    ["network", "security"].includes(section) ? null : fuerAlle(SECTION_LABELS[section] ?? section, configSetzen(section)),
   );
   box.addEventListener("change", () => (state.dirty = true));
   return box;
@@ -344,7 +352,8 @@ function pageChannels() {
     if (!ch) continue;
     boxes.push(group(`Kanal ${i}${i === 0 ? " (primär)" : ""}`, renderMessage(P.Channel.ChannelSchema, ch, { skip: ["index"] }), btn(`Kanal ${i} speichern`, () => withEdit((d) => d.setChannel(ch)), "primary", "fa-save")));
   }
-  return el("div", {}, hint("Kanal 0 ist der Hauptkanal. Rolle „Disabled“ schaltet einen Kanal aus. Gleicher Name und Schlüssel = gleicher Kanal wie die anderen."), grid(...boxes));
+  const alle = fuerAlle("Alle Kanäle (Namen, Schlüssel, Einstellungen)", (d) => state.channels.forEach((ch) => ch && d.setChannel(ch)));
+  return el("div", {}, alle ? el("div", { class: "mb-2" }, alle) : null, hint("Kanal 0 ist der Hauptkanal. Rolle „Disabled“ schaltet einen Kanal aus. Gleicher Name und Schlüssel = gleicher Kanal wie die anderen."), grid(...boxes));
 }
 
 function pageModules() {
@@ -352,7 +361,7 @@ function pageModules() {
   for (const f of P.ModuleConfig.ModuleConfigSchema.fields) {
     const msg = state.moduleConfig[f.localName];
     if (!msg || HIDE_MODULES.includes(f.localName)) continue;
-    boxes.push(group(SECTION_LABELS[f.localName] ?? f.localName, renderMessage(f.message, msg), btn("Speichern", () => saveModule(f.localName), "primary", "fa-save")));
+    boxes.push(group(SECTION_LABELS[f.localName] ?? f.localName, renderMessage(f.message, msg), btn("Speichern", () => saveModule(f.localName), "primary", "fa-save"), fuerAlle(SECTION_LABELS[f.localName] ?? f.localName, moduleSetzen(f.localName))));
   }
   return grid(...boxes);
 }
