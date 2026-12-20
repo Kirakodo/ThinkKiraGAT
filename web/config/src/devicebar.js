@@ -12,8 +12,53 @@ export const barButton = (text, ic, kind, onclick, disabled = false, title = "")
 // o: { connected, busy, status, version, host, onHost(text), connect(kind), disconnect(), onError(text),
 //      hint (Text ohne Verbindung), panel (Elemente nach dem Verbinden), panelOpen, onPanel(open),
 //      kinds (Standard ["serial","ble","wlan"]), panelTitle, panelOffline (Bereich auch ohne Gerät zeigen, z. B. Designer: Datei öffnen geht immer) }
+// Im ThinkKira-Programm (PC/Android) verbindet das Programm das Gerät einmal zentral (window.ThinkKiraHost).
+// Die Leiste zeigt dann nur den Zustand und einen Knopf „Verbinden“; das Werkzeug verbindet sich von selbst mit.
+export const kiraHost = () => (typeof window !== "undefined" && window.ThinkKiraHost?.version >= 1 ? window.ThinkKiraHost : null);
+let hostBar = null; // zuletzt gezeigte Leiste (o)
+let hostVersuch = 0;
+function hostAuto(o) {
+  const h = kiraHost();
+  hostBar = o;
+  if (!h || !h.verbunden || o.connected || o.busy || Date.now() - hostVersuch < 8000) return;
+  hostVersuch = Date.now();
+  queueMicrotask(() => o.connect("host"));
+}
+let hostHoert = false;
+function hostBeobachten() {
+  const h = kiraHost();
+  if (!h || hostHoert) return;
+  hostHoert = true;
+  h.beiAenderung((s) => {
+    if (s.verbunden && hostBar && !hostBar.connected && !hostBar.busy) {
+      hostVersuch = 0;
+      hostAuto(hostBar);
+    } else if (!s.verbunden && hostBar?.connected) hostBar.disconnect?.();
+  });
+}
+
 export function deviceBar(o) {
   const { connected, busy } = o;
+  const host = kiraHost();
+  if (host) {
+    hostBeobachten();
+    hostAuto(o);
+    const text = connected ? o.status + (o.version ? " · ThinkKira " + o.version : "") : host.verbunden ? "verbinde …" : "nicht verbunden";
+    return el(
+      "div",
+      { class: "card card-body mb-3 tk-devbar" },
+      el(
+        "div",
+        { class: "d-flex flex-wrap gap-2 align-items-center" },
+        el("span", { class: "fw-bold me-1" }, icon("fa-microchip"), "Gerät:"),
+        connected && host.name ? el("span", {}, host.name) : null,
+        connected ? null : el("button", { type: "button", class: "btn btn-sm btn-primary", onclick: () => (host.verbunden ? o.connect("host") : host.verbindenZeigen()) }, icon("fa-link"), "Verbinden"),
+        el("span", { class: "badge " + (connected ? "text-bg-success" : "text-bg-secondary") }, text),
+      ),
+      ...deviceBarPanel(o, connected),
+      !connected ? el("div", { class: "form-text" }, "Das Gerät verbindest du einmal im ThinkKira-Programm unter Start. Dieses Werkzeug nutzt die Verbindung dann automatisch.") : null,
+    );
+  }
   const hostInp = el("input", { type: "text", class: "form-control form-control-sm", placeholder: "Adresse im WLAN", value: o.host ?? "", "aria-label": "Adresse des Geräts im WLAN", inputmode: "url" });
   hostInp.addEventListener("input", () => o.onHost?.(hostInp.value));
   hostInp.addEventListener("keydown", (e) => e.key === "Enter" && o.connect("wlan"));
@@ -21,8 +66,6 @@ export function deviceBar(o) {
   const need = (api, kind) =>
     api in navigator ? () => o.connect(kind) : () => o.onError?.((kind === "ble" ? "Bluetooth" : "USB") + " geht nur in Chrome oder Edge am Computer. Alternativ per WLAN verbinden.");
   const text = connected ? o.status + (o.version ? " · ThinkKira " + o.version : "") : o.status === "getrennt" ? "nicht verbunden" : o.status;
-  const panel = (connected || o.panelOffline) && o.panel?.filter(Boolean).length ? o.panel.filter(Boolean) : null;
-  const open = o.panelOpen !== false;
   const kinds = o.kinds ?? ["serial", "ble", "wlan"];
   return el(
     "div",
@@ -43,6 +86,16 @@ export function deviceBar(o) {
       connected || busy ? el("button", { type: "button", class: "btn btn-sm btn-outline-secondary", onclick: () => o.disconnect() }, icon("fa-times"), "Trennen") : null,
       el("span", { class: "badge " + (connected ? "text-bg-success" : "text-bg-secondary") }, text),
     ),
+    ...deviceBarPanel(o, connected),
+    !connected && o.hint ? el("div", { class: "form-text" }, o.hint) : null,
+  );
+}
+
+// aufklappbarer Bereich unter der Leiste (gleich mit und ohne Programm)
+function deviceBarPanel(o, connected) {
+  const panel = (connected || o.panelOffline) && o.panel?.filter(Boolean).length ? o.panel.filter(Boolean) : null;
+  const open = o.panelOpen !== false;
+  return [
     panel
       ? el(
           "div",
@@ -62,9 +115,8 @@ export function deviceBar(o) {
           ),
           open ? el("div", { class: "d-flex flex-wrap align-items-center" }, ...panel) : null,
         )
-      : null,
-    !connected && o.hint ? el("div", { class: "form-text" }, o.hint) : null,
-  );
+      : null
+  ];
 }
 
 // Meldungen: auf allen Seiten gleich, unten rechts über allem (auch über der Karte). Fehler bleiben länger stehen.

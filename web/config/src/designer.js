@@ -6,6 +6,7 @@
 import "./shim.js";
 import { MeshDevice } from "@meshtastic/core";
 import { TransportSerial } from "./serial.js";
+import { kiraHost } from "./devicebar.js";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 
 const KEY = "thinkkira-gat-design";
@@ -114,9 +115,11 @@ async function connect(kind) {
   try {
     dev.status = "verbinde …";
     render();
-    const transport = kind === "usb" ? await TransportSerial.create(115200) : await TransportWebBluetooth.create();
+    // "host": Verbindung des ThinkKira-Programms mitbenutzen
+    const transport = kind === "host" ? await kiraHost().transport() : kind === "usb" ? await TransportSerial.create(115200) : await TransportWebBluetooth.create();
     const device = new MeshDevice(transport);
-    Object.assign(dev, { device, transport, kind: kind === "usb" ? "USB" : "Bluetooth" });
+    const art = kind === "host" ? { serial: "USB", wlan: "WLAN", ble: "Bluetooth" }[kiraHost().art] || "Programm" : kind === "usb" ? "USB" : "Bluetooth";
+    Object.assign(dev, { device, transport, kind: art });
     device.events.onDeviceStatus.subscribe((st) => {
       if (st === 7) {
         dev.status = "verbunden (" + dev.kind + ")";
@@ -595,8 +598,29 @@ function addReply() {
   changed();
 }
 
+// Im ThinkKira-Programm: Gerät ist dort zentral verbunden, hier automatisch mitverbinden
+let hostVersuch = 0;
+let hostHoert = false;
+function hostFolgen() {
+  const h = kiraHost();
+  if (!h) return;
+  if (!hostHoert) {
+    hostHoert = true;
+    h.beiAenderung((s) => {
+      if (s.verbunden && !dev.device) connect("host");
+      else if (!s.verbunden && dev.device) disconnect();
+    });
+  }
+  if (h.verbunden && !dev.device && dev.status !== "verbinde …" && Date.now() - hostVersuch > 8000) {
+    hostVersuch = Date.now();
+    queueMicrotask(() => connect("host"));
+  }
+}
+
 function deviceCard() {
   const on = !!dev.device;
+  const host = kiraHost();
+  hostFolgen();
   const same = on && dev.line === toLine(d);
   return el(
     "div",
@@ -605,7 +629,13 @@ function deviceCard() {
       "div",
       { class: "d-flex flex-wrap gap-2 align-items-center" },
       el("span", { class: "fw-bold me-1" }, icon("fa-microchip"), "Gerät:"),
-      on ? btn("Trennen", "fa-times", "outline-secondary", disconnect) : [btn("USB", "fa-plug", "primary", () => connect("usb")), btn("Bluetooth", "fa-bluetooth-b", "outline-primary", () => connect("ble"))],
+      host
+        ? on
+          ? (host.name ? el("span", {}, host.name) : null)
+          : btn("Verbinden", "fa-link", "primary", () => (host.verbunden ? connect("host") : host.verbindenZeigen()))
+        : on
+          ? btn("Trennen", "fa-times", "outline-secondary", disconnect)
+          : [btn("USB", "fa-plug", "primary", () => connect("usb")), btn("Bluetooth", "fa-bluetooth-b", "outline-primary", () => connect("ble"))],
       el("span", { class: "badge " + (on ? "text-bg-success" : "text-bg-secondary") }, dev.status + (dev.version ? " · ThinkKira GAT " + dev.version : "")),
       on && dev.line ? el("span", { class: "badge " + (same ? "text-bg-success" : "text-bg-warning") }, same ? "Gerät aktuell" : "Gerät weicht ab") : null,
     ),

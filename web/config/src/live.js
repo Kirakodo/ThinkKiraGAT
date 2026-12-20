@@ -54,7 +54,8 @@ export class KiraLink {
     if (this.device) await this.disconnect();
     this.onStatus("verbinde …", false);
     try {
-      const transport = kind === "serial" ? await TransportWebSerial.create(115200) : await TransportWebBluetooth.create();
+      // "host": Verbindung des ThinkKira-Programms mitbenutzen (window.ThinkKiraHost, siehe devicebar.js)
+      const transport = kind === "host" ? await window.ThinkKiraHost.transport() : kind === "serial" ? await TransportWebSerial.create(115200) : await TransportWebBluetooth.create();
       const device = new MeshDevice(transport);
       this.device = device;
       this.transport = transport;
