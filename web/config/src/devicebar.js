@@ -39,7 +39,8 @@ function hostBeobachten() {
 
 export function deviceBar(o) {
   const { connected, busy } = o;
-  const host = kiraHost();
+  // Nur-USB-Leisten (Loader zum Aufspielen) verbinden weiter selbst per USB
+  const host = (o.kinds ?? ["serial", "ble", "wlan"]).some((k) => k !== "serial") ? kiraHost() : null;
   if (host) {
     hostBeobachten();
     hostAuto(o);
