@@ -576,20 +576,23 @@ function mount() {
   ui.progress.hidden = true;
   ui.info = el("div");
   ui.bar0 = el("div");
+  // Im ThinkKira-Programm (App-Stil): Anleitung und lange Hinweise eingeklappt
+  const inApp = !!window.ThinkKiraHost;
+  const hilfe = (...k) => (inApp ? el("details", { class: "tk-hilfe mb-3" }, el("summary", {}, icon("info-circle"), " Anleitung und Hinweise"), ...k.filter(Boolean)) : k);
   const dl = (name, text) => el("a", { href: "#", onclick: (e) => (e.preventDefault(), (location.href = assetUrl(name, tagOf(ui.src.value), true))) }, text);
   root.replaceChildren(
     ...[
       ui.bar0,
       !canSerial ? el("div", { class: "alert alert-warning" }, icon("exclamation-triangle"), "Dieser Browser kann keine USB-Geräte ansprechen. Bitte Chrome oder Edge am PC nutzen.") : null,
       el("p", { class: "text-muted" }, "aktuelle Version ", ui.version, " · ", el("a", { href: "https://github.com/Kirakodo/ThinkKiraGAT/releases/latest", target: "_blank", rel: "noopener" }, "GitHub")),
-      el(
+      hilfe(el(
         "ol",
         { class: "tk-steps" },
         el("li", {}, el("strong", {}, "Zuerst die LoRa-Antenne anschrauben."), " Nie ohne Antenne senden."),
         el("li", {}, "Chrome oder Edge am PC verwenden, Gerät einschalten und per USB-C anschließen."),
         el("li", {}, "Firmware wählen (normalerweise die neueste), dann „Installieren / Aktualisieren“ klicken und das Gerät wählen."),
         el("li", {}, "Das Gerät springt selbst in den Update-Modus, kein Knopf nötig. Fragt Chrome noch einmal, den gelben Knopf klicken und das Gerät erneut wählen."),
-      ),
+      ), inApp && gatHinweise()),
       el("label", { class: "form-label", for: "tk-gat-src" }, "Firmware"),
       ui.src,
       ui.ownBox,
@@ -598,19 +601,20 @@ function mount() {
       el("div", { class: "mb-1" }, ui.lang, ui.langBtn),
       el("div", { class: "form-text mb-3" }, "Wird nach dem Installieren automatisch eingestellt. „Sprache einstellen“ ändert sie sofort, ohne neu zu installieren."),
       el("div", { class: "form-check mb-3" }, ui.erase, el("label", { class: "form-check-label", for: "tk-gat-erase" }, "Gerät vorher komplett löschen (löscht alle Einstellungen, Knoten und Nachrichten)"), ui.eraseHint),
-      el(
-        "p",
-        { class: "form-text mb-0" },
-        "„Gerät auslesen“ zeigt Name, Hardware und Firmware, ohne etwas zu ändern. „Backup erstellen“ speichert das Firmware-Abbild des Geräts (CURRENT.UF2) als .uf2-Datei, „Backup zurückspielen“ stellt es wieder her. Löschen, Backup und Zurückspielen öffnen das Gerät als USB-Laufwerk; das klappt mit Meshtastic oder ThinkKira auf dem Gerät.",
-      ),
-      el("p", { class: "form-text" }, "Ohne PC: Update per Bluetooth mit der App „nRF Device Firmware Update“ und dem ", dl(OTA, "DFU-Paket (.zip)"), ". Dateien zum Herunterladen: ", dl(UF2, "UF2"), " · ", dl(ERASE, "Lösch-Datei"), "."),
+      inApp ? null : gatHinweise(),
       ui.file,
       ui.click,
       ui.progress,
       ui.status,
       ui.info,
-    ].filter(Boolean),
+    ].flat().filter(Boolean),
   );
+  function gatHinweise() { return [el(
+        "p",
+        { class: "form-text mb-0" },
+        "„Gerät auslesen“ zeigt Name, Hardware und Firmware, ohne etwas zu ändern. „Backup erstellen“ speichert das Firmware-Abbild des Geräts (CURRENT.UF2) als .uf2-Datei, „Backup zurückspielen“ stellt es wieder her. Löschen, Backup und Zurückspielen öffnen das Gerät als USB-Laufwerk; das klappt mit Meshtastic oder ThinkKira auf dem Gerät.",
+      ),
+      el("p", { class: "form-text" }, "Ohne PC: Update per Bluetooth mit der App „nRF Device Firmware Update“ und dem ", dl(OTA, "DFU-Paket (.zip)"), ". Dateien zum Herunterladen: ", dl(UF2, "UF2"), " · ", dl(ERASE, "Lösch-Datei"), ".")]; }
   renderBar();
   loadManifest();
 }
