@@ -1396,6 +1396,11 @@ function mount(r) {
       el("div", { class: "col-lg-4 tk-side" }),
     ),
   );
+  if (window.ThinkKiraHost) {
+    // App-Stil im ThinkKira-Programm: Suche schwebt über der Karte, die Listen liegen darunter als Blatt
+    root.classList.add("tk-a-karte");
+    mapDiv.closest(".tk-mapbox").append(q.parentElement);
+  }
   map = L.map(mapDiv, { zoomControl: true }).setView([51.16, 10.45], 6);
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
