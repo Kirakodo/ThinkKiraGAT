@@ -44,21 +44,10 @@ export function deviceBar(o) {
   if (host) {
     hostBeobachten();
     hostAuto(o);
-    const text = connected ? o.status + (o.version ? " · ThinkKira " + o.version : "") : host.verbunden ? "verbinde …" : "nicht verbunden";
-    return el(
-      "div",
-      { class: "card card-body mb-3 tk-devbar" },
-      el(
-        "div",
-        { class: "d-flex flex-wrap gap-2 align-items-center" },
-        el("span", { class: "fw-bold me-1" }, icon("fa-microchip"), "Gerät:"),
-        connected && host.name ? el("span", {}, host.name) : null,
-        connected ? null : el("button", { type: "button", class: "btn btn-sm btn-primary", onclick: () => (host.verbunden ? o.connect("host") : host.verbindenZeigen()) }, icon("fa-link"), "Verbinden"),
-        el("span", { class: "badge " + (connected ? "text-bg-success" : "text-bg-secondary") }, text),
-      ),
-      ...deviceBarPanel(o, connected),
-      !connected ? el("div", { class: "form-text" }, "Das Gerät verbindest du einmal im ThinkKira-Programm unter Start. Dieses Werkzeug nutzt die Verbindung dann automatisch.") : null,
-    );
+    // Im Programm kein eigener Geräte-Kasten: verbunden wird zentral (Start), der Status steht oben im Programm.
+    // Verbunden: nur die Aktionen „Mit dem Gerät“ (falls das Werkzeug welche hat).
+    const panel = connected ? deviceBarPanel(o, connected).filter(Boolean) : [];
+    return el("div", { class: "card card-body mb-3 tk-devbar tk-devbar-app" + (panel.length ? "" : " d-none") }, ...panel);
   }
   const hostInp = el("input", { type: "text", class: "form-control form-control-sm", placeholder: "Adresse im WLAN", value: o.host ?? "", "aria-label": "Adresse des Geräts im WLAN", inputmode: "url" });
   hostInp.addEventListener("input", () => o.onHost?.(hostInp.value));

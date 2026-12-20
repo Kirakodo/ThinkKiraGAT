@@ -645,7 +645,7 @@ function render() {
     }),
   ];
   if (!("serial" in navigator) && !("bluetooth" in navigator)) kids.push(el("div", { class: "alert alert-warning" }, "Dein Browser kann nicht auf USB oder Bluetooth zugreifen. Bitte Chrome oder Edge am Computer verwenden."));
-  if (!connected) {
+  if (!connected && !window.ThinkKiraHost) {
     kids.push(
       el(
         "ol",
@@ -655,7 +655,7 @@ function render() {
         el("li", {}, "Warten, bis alle Einstellungen geladen sind. Danach Bereich wählen, ändern, „Speichern“."),
       ),
     );
-  } else {
+  } else if (connected) {
     kids.push(infoRow());
     const go = (id) => ((state.page = id), render());
     if (window.ThinkKiraHost) {
