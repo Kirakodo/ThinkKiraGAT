@@ -42,6 +42,14 @@ namespace ThinkKira
 void setupCmd(); // KiraCmd.cpp
 
 // Karte: Meter pro Pixel je Zoomstufe
+static uint16_t findCount = 0; // Gerät suchen (Befehl find, KiraCmd.cpp)
+static uint32_t findSecs = 0;
+void findRequest(uint32_t sek)
+{
+    findSecs = sek;
+    findCount++;
+}
+
 static constexpr int MAP_ZOOMS = 6;
 static constexpr uint8_t MAP_ZOOM_DEFAULT = 3;
 static const float MAP_SCALES[MAP_ZOOMS] = {0.4f, 1, 2, 3, 8, 20};
@@ -165,6 +173,8 @@ class Shell : private concurrency::OSThread
     // Wecker
     bool alarmRing = false;
     uint32_t alarmStart = 0, alarmBeep = 0, alarmMinute = 0;
+    uint32_t findUntil = 0, findBeep = 0; // Gerät suchen: piepen und blinken bis dann
+    uint16_t findSeen = 0;
     // LED und Schreib-Zweck
     uint32_t ledFlashUntil = 0;
     int ledState = -1;
@@ -1122,6 +1132,9 @@ class Shell : private concurrency::OSThread
         disp->setFont(ArialMT_Plain_10);
         if (bootUntil && millis() < bootUntil) {
             bigCentered("ThinkKira GAT", "v" THINKKIRA_GAT_VERSION);
+        } else if (findUntil) {
+            bigCentered(L("Gesucht!", "Found me?"), L("Hier bin ich", "Here I am"));
+            disp->drawString(64 - disp->getStringWidth(L("Taste = aus", "Key = off")) / 2, 50, L("Taste = aus", "Key = off"));
         } else if (alarmRing) {
             char b[24];
             snprintf(b, sizeof(b), "%02u:%02u", settings().alarmH, settings().alarmM);
@@ -1671,10 +1684,32 @@ class Shell : private concurrency::OSThread
     void ledTick(uint32_t now)
     {
         bool sosIn = kiraMessages && kiraMessages->sos().active && now - kiraMessages->sos().atMs < 30 * 60 * 1000UL;
-        bool blink = sos != SOS_OFF || sosIn || alarmRing;
+        bool blink = sos != SOS_OFF || sosIn || alarmRing || findUntil;
         uint32_t ph = now % 2000;
         bool v = settings().leds && (now < ledFlashUntil || (blink && (ph < 100 || (ph >= 250 && ph < 350))));
         setLed(v);
+    }
+    void checkFind(uint32_t now)
+    {
+        if (findCount != findSeen) {
+            findSeen = findCount;
+            findUntil = findSecs ? now + findSecs * 1000 : 0;
+            findBeep = 0;
+            if (findUntil) {
+                lastInput = now;
+                setOn(true);
+            }
+            dirty = true;
+        }
+        if (!findUntil)
+            return;
+        if ((int32_t)(now - findUntil) >= 0) {
+            findUntil = 0;
+            dirty = true;
+        } else if (now - findBeep > 1500) {
+            findBeep = now;
+            loudBeep();
+        }
     }
     void checkAlarm(uint32_t now)
     {
@@ -1774,6 +1809,10 @@ class Shell : private concurrency::OSThread
         dirty = true;
         if (alarmRing) { // jede Taste stellt den Wecker ab
             alarmRing = false;
+            return 0;
+        }
+        if (findUntil) { // jede Taste beendet das Suchen
+            findUntil = 0;
             return 0;
         }
         if (sos == SOS_COUNT) { // jede Taste bricht den Countdown ab
@@ -2072,6 +2111,7 @@ class Shell : private concurrency::OSThread
         }
         weatherTick();
         checkAlarm(now);
+        checkFind(now);
         ledTick(now);
         uint32_t off = lightOffMs();
         if (on && off && now - lastInput > off)

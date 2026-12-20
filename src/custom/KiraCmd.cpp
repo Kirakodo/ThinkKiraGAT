@@ -3,7 +3,7 @@
 //   "kget"            -> "k|schluessel=wert" je Einstellung, dann "k|end|<version>"
 //   "kset|schluessel=wert" -> "k|ok|schluessel" oder "err|…"; Funkmodus/Energie mit Bluetooth-Wechsel: Neustart
 //   Offline-Karte: gibt es nicht (kein Speicher-Chip), map*-Befehle melden „keine Karte“
-//   Karte & Wegpunkte (Web-Seite): get -> m|funk|version · hb -> hb · pos -> P|lat|lon|fix|sats|zeit
+//   Karte & Wegpunkte (Web-Seite): get -> m|funk|version · hb -> hb · pos -> P|lat|lon|fix|sats|zeit · find|sek -> F|sek
 //   wpl -> p|i|name|lat|lon|zeit … p|end|anzahl|0|ziel|kartefolgt · wpa|name|lat|lon · wpq|… (ohne Antwort) · wpr|i|name
 //   · wpd|i · wpx · wpg|i (als Ziel) · wps|i (nur Liste)
 //   Routen: rtb|Name · rta|name|lat|lon · rte -> R|ok|punkte|routen · rtl -> R|#|Name, R|name|lat|lon …, R|end|routen|aktiv|punkt
@@ -37,6 +37,7 @@
 
 namespace ThinkKira
 {
+void findRequest(uint32_t sek); // KiraShell.cpp: Gerät suchen (piepen + blinken), 0 = aus
 
 class KiraCmdModule : public SinglePortModule
 {
@@ -63,6 +64,15 @@ class KiraCmdModule : public SinglePortModule
             reply(b);
         } else if (!strcmp(cmd, "hb"))
             reply("hb");
+        else if (!strcmp(cmd, "find") || !strncmp(cmd, "find|", 5)) { // Gerät suchen (Ortung im Programm) -> F|sekunden
+            int sek = cmd[4] == '|' ? atoi(cmd + 5) : 30;
+            if (sek < 0) sek = 0;
+            if (sek > 120) sek = 120;
+            findRequest((uint32_t)sek);
+            char b[16];
+            snprintf(b, sizeof(b), "F|%d", sek);
+            reply(b);
+        }
         else if (!strcmp(cmd, "pos")) {
             char b[80];
             snprintf(b, sizeof(b), "P|%ld|%ld|%d|%u|%lu", (long)localPosition.latitude_i, (long)localPosition.longitude_i,
