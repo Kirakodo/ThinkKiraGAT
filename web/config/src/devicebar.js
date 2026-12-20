@@ -177,3 +177,26 @@ export function appSeiten(o) {
   );
   return { box: el("div", { class: "tk-a-detail" }, el("div", { class: "tk-a-kopf" }, zurueck, el("b", {}, titel)), o.content()), detail: true };
 }
+
+// Designer im App-Stil (nur im ThinkKira-Programm): Vorschau oben (Handy) bzw. rechts (PC) und immer sichtbar,
+// darunter Chips für die Bereiche, es ist immer nur ein Bereich offen. karten = Bootstrap-Karten mit .card-header.
+let appTeil = 0;
+export function appTeile(karten, vorschau) {
+  karten = karten.filter(Boolean);
+  if (appTeil >= karten.length) appTeil = 0;
+  const chips = el("div", { class: "tk-a-chips", role: "tablist" });
+  const waehle = (i) => {
+    appTeil = i;
+    karten.forEach((k, j) => (k.hidden = j !== i));
+    chips.querySelectorAll(".tk-a-chip").forEach((c, j) => {
+      c.classList.toggle("aktiv", j === i);
+      c.setAttribute("aria-selected", String(j === i));
+    });
+  };
+  karten.forEach((k, i) => {
+    const titel = k.querySelector(".card-header")?.textContent.trim() || String(i + 1);
+    chips.append(el("button", { type: "button", role: "tab", class: "tk-a-chip", onclick: () => waehle(i) }, titel));
+  });
+  waehle(appTeil);
+  return el("div", { class: "tk-a-designer" }, el("div", { class: "tk-a-vorschau" }, vorschau), el("div", { class: "tk-a-teile" }, chips, ...karten));
+}
