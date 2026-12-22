@@ -11,7 +11,8 @@ import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { create, toJson, fromJson, clone } from "@bufbuild/protobuf";
 import { renderMessage, el, group, fehlerText, deFehler } from "./form.js";
 import { SECTION_LABELS } from "./labels.js";
-import { deviceBar, showMsg, appSeiten } from "./devicebar.js";
+import { deviceBar, showMsg } from "./devicebar.js";
+import { einstellungenZeigen, enumText, werte, feldNamen, funkAbschnitte, dateiWaehlen } from "./einstellungen.js";
 import { fuerAlleKnopf, einstellungen } from "./fueralle.js";
 
 const P = Protobuf;
@@ -49,9 +50,17 @@ async function connect(kind) {
     Object.assign(state, { device, transport, transportKind: kind === "host" ? { serial: "USB", wlan: "WLAN", ble: "Bluetooth" }[window.ThinkKiraHost?.art] || "Programm" : kind === "serial" ? "USB" : "Bluetooth", config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now() });
     state.nodes.clear();
 
+    let gelesen = false;
     device.events.onDeviceStatus.subscribe((s) => {
-      if (s === STATUS_CONFIGURED) setStatus("verbunden");
-      else if (s === 2 && state.device === device && !state.closing) {
+      if (s === STATUS_CONFIGURED) {
+        setStatus("verbunden");
+        // Hier und nicht nach configure(): das wartet bis zu 60 s auf eine Bestätigung, die nie kommt
+        if (gelesen) return;
+        gelesen = true;
+        setTimeout(() => state.device === device && kiraSend("kget"), 1500);
+        // Uhr des Geräts nach dem PC stellen (das GAT hat keine Funkuhr)
+        device.setTime?.(Math.floor(Date.now() / 1000))?.catch?.(() => {});
+      } else if (s === 2 && state.device === device && !state.closing) {
         closeConnection(device, transport);
         resetConnection("Verbindung verloren");
       } else if (s === 6) setStatus("lese Einstellungen …");
@@ -86,9 +95,6 @@ async function connect(kind) {
       kiraLine(new TextDecoder().decode(v.payload));
     });
     await device.configure();
-    setTimeout(() => state.device === device && kiraSend("kget"), 1500);
-    // Uhr des Geräts nach dem PC stellen (das GAT hat keine Funkuhr)
-    device.setTime?.(Math.floor(Date.now() / 1000))?.catch?.(() => {});
   } catch (e) {
     console.error(e);
     if (state.device) await closeConnection(state.device, state.transport);
@@ -146,7 +152,7 @@ function renderSoon() {
   clearTimeout(renderTimer);
   renderTimer = setTimeout(() => {
     const a = document.activeElement;
-    if (root?.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && state.page !== "messages") return renderSoon();
+    if (root?.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && state.page !== "messages" && !a.closest(".tk-e-links")) return renderSoon();
     render();
   }, 200);
 }
@@ -299,6 +305,96 @@ const PAGES = [
   { id: "system", title: "System", ic: "fa-cog" },
 ];
 
+// ---------- Einstellungen im ThinkKira-Programm (einstellungen.js) ----------
+const configSchema = (section) => P.Config.ConfigSchema.fields.find((f) => f.localName === section).message;
+const ENERGIE = { 0: "Wandern", 1: "Basis", 2: "Nur Nachrichten", 3: "Maximal sparen", 4: "Automatik", 255: "Eigene Einstellungen" };
+function modulNamen(nurAktive) {
+  return P.ModuleConfig.ModuleConfigSchema.fields
+    .filter((f) => state.moduleConfig[f.localName] && !HIDE_MODULES.includes(f.localName))
+    .filter((f) => !nurAktive || state.moduleConfig[f.localName].enabled)
+    .map((f) => SECTION_LABELS[f.localName] ?? f.localName);
+}
+async function sicherungEinspielen() {
+  const f = await dateiWaehlen("application/json,.json");
+  if (!f || !confirm(`Sicherung „${f.name}“ einspielen? Die jetzigen Einstellungen werden überschrieben.`)) return;
+  try {
+    await restoreBackup(f);
+  } catch (e) {
+    console.error(e);
+    toast("Keine gültige Sicherung", true);
+  }
+}
+const frage = (text, fn) => () => confirm(text) && fn();
+function gruppen() {
+  const C = P.Config;
+  const c = state.config;
+  const k = state.kira;
+  const wert = (section, fn) => (c[section] ? fn(c[section]) : "wird gelesen …");
+  const cfg = (section, titel, ic, fn) => ({ id: "cfg:" + section, titel, ic, wert: wert(section, fn), suche: feldNamen(configSchema(section), HIDE[section]) });
+  const me = state.nodes.get(state.myNodeNum);
+  const akku = me?.deviceMetrics?.batteryLevel;
+  const module = modulNamen(true);
+  const [weckerAn, weckZeit] = (k?.alarm ?? "").split(",").map(Number);
+  const wecker = weckerAn ? `Wecker ${String(Math.floor(weckZeit / 100)).padStart(2, "0")}:${String(weckZeit % 100).padStart(2, "0")}` : "Kein Wecker an";
+  const kiraSchalter = (id, titel, ic, key) => ({
+    id,
+    titel,
+    ic,
+    an: k?.[key] === "1",
+    setzen: async (an) => {
+      await kiraSend(`kset|${key}=${an ? 1 : 0}`);
+      state.kira = { ...state.kira, [key]: an ? "1" : "0" };
+    },
+  });
+  return [
+    {
+      titel: "Einstellungen",
+      zeilen: [
+        { id: "device", titel: "Gerät und Name", ic: "fa-microchip", wert: wert("device", (d) => werte(me?.user?.longName, enumText(C.Config_DeviceConfig_RoleSchema, d.role))), suche: ["Name", "Kurzname", ...feldNamen(configSchema("device"), HIDE.device)] },
+        { id: "kira", titel: "ThinkKira", ic: "fa-sliders-h", wert: k ? werte(k.radio === "kira" ? "Kira-Funk" : "Meshtastic-Netz", wecker) : "wird gelesen …", suche: ["Funkmodus", "Sprache", "Anzeige aus nach", "Töne", "LED-Hinweise", "Karte folgt der Position", "SOS", "Wecker", "Schnellantworten"] },
+        cfg("lora", "Funk (LoRa)", "fa-broadcast-tower", (l) => werte(enumText(C.Config_LoRaConfig_RegionCodeSchema, l.region), l.usePreset ? enumText(C.Config_LoRaConfig_ModemPresetSchema, l.modemPreset) : "Eigene Werte")),
+        { id: "channels", titel: "Kanäle", ic: "fa-comments", wert: `${state.channels.filter((ch) => ch && ch.role !== 0).length} aktiv`, suche: ["Schlüssel (PSK)", "Kanalname", "Positionsgenauigkeit"] },
+        cfg("bluetooth", "Bluetooth", "fa-mobile-alt", (b) => (b.enabled ? werte("An", enumText(C.Config_BluetoothConfig_PairingModeSchema, b.mode)) : "Aus")),
+        cfg("position", "GPS", "fa-map-marker-alt", (p) => werte(enumText(C.Config_PositionConfig_GpsModeSchema, p.gpsMode), p.fixedPosition ? "feste Position" : "")),
+        cfg("power", "Energie", "fa-battery-three-quarters", () => werte(ENERGIE[k?.profile], akku > 100 ? "lädt (USB)" : akku >= 0 ? `Akku ${akku} %` : "")),
+        cfg("display", "Anzeige", "fa-tv", (d) => werte(enumText(C.Config_DisplayConfig_DisplayUnitsSchema, d.units), d.use12hClock ? "12-Stunden-Uhr" : "24-Stunden-Uhr")),
+        cfg("security", "Sicherheit", "fa-lock", (s) => (s.publicKey?.length ? "Schlüssel vorhanden" : "Kein Schlüssel")),
+        { id: "modules", titel: "Module", ic: "fa-puzzle-piece", wert: module.length ? module.join(", ") : "Keins aktiv", suche: modulNamen(false) },
+      ],
+    },
+    {
+      titel: "Mesh und Alltag",
+      zeilen: [
+        { id: "messages", titel: "Nachrichten", ic: "fa-envelope", neu: state.unread, wert: state.unread ? `${state.unread} neu` : "Keine neuen" },
+        { id: "nodes", titel: "Knoten", ic: "fa-users", wert: `${state.nodes.size} bekannt` },
+        { id: "weather", titel: "Wetter", ic: "fa-cloud-sun-rain", wert: wxCfg().server ? "WeatherNow eingetragen" : "Noch nicht eingerichtet", suche: ["WeatherNow", "API-Token"] },
+      ],
+    },
+    {
+      titel: "Direkt schalten",
+      zeilen: k || !state.device ? [kiraSchalter("sw:ton", "Töne", "fa-volume-up", "beep"), kiraSchalter("sw:led", "Blaue LED", "fa-lightbulb", "leds")] : [],
+    },
+    {
+      titel: "Sichern und Wiederherstellen",
+      zeilen: [
+        { id: "a:sichern", titel: "Einstellungen sichern", ic: "fa-download", wert: "Als Datei speichern", suche: ["Backup"], aktion: downloadBackup },
+        { id: "a:laden", titel: "Sicherung einspielen", ic: "fa-upload", wert: "Aus einer Datei", suche: ["Backup"], aktion: sicherungEinspielen },
+      ],
+    },
+    {
+      titel: "Fortgeschritten",
+      zeilen: [
+        { id: "info", titel: "Geräte-Info", ic: "fa-file-alt", wert: k ? "ThinkKira " + k.version : state.metadata?.firmwareVersion, suche: ["Firmware", "Knoten-Nr."] },
+        { id: "a:neustart", titel: "Neustart", ic: "fa-redo", wert: "Gerät startet neu", aktion: frage("Gerät jetzt neu starten?", () => state.device?.reboot(2)) },
+        { id: "a:aus", titel: "Ausschalten", ic: "fa-power-off", wert: "Einschalten mit der Taste am Gerät", aktion: frage("Gerät ausschalten? Einschalten danach mit der Taste am Gerät.", () => state.device?.shutdown(2)) },
+        { id: "a:knoten", titel: "Knotenliste leeren", ic: "fa-users-slash", gefahr: true, wert: "Vergisst alle bekannten Knoten", aktion: frage("Alle bekannten Knoten vergessen?", () => state.device?.resetNodes()) },
+        { id: "a:werk", titel: "Werkseinstellungen", ic: "fa-exclamation-triangle", gefahr: true, wert: "Setzt alle Einstellungen zurück", aktion: frage("Alle Einstellungen zurücksetzen? Kanäle und Name gehen verloren.", () => state.device?.factoryResetConfig()) },
+        { id: "a:alles", titel: "Komplett auf Werkszustand", ic: "fa-trash", gefahr: true, wert: "Löscht auch Schlüssel und Knoten", aktion: frage("Wirklich ALLES löschen (auch Schlüssel und Knoten)?", () => state.device?.factoryResetDevice()) },
+      ],
+    },
+  ].filter((g) => g.zeilen.length);
+}
+
 function infoRow() {
   const md = state.metadata;
   const me = state.nodes.get(state.myNodeNum);
@@ -333,6 +429,19 @@ function configBox(section) {
   const msg = state.config[section];
   if (!msg) return group(SECTION_LABELS[section] ?? section, el("div", { class: "text-muted small" }, "Noch nicht vom Gerät geladen."));
   const schema = P.Config.ConfigSchema.fields.find((f) => f.localName === section).message;
+  // Im ThinkKira-Programm die Funk-Seite in Abschnitte teilen
+  if (section === "lora" && window.ThinkKiraHost) {
+    const teile = funkAbschnitte(schema, HIDE.lora);
+    const speichern = el(
+      "div",
+      { class: "tk-e-knoepfe" },
+      btn("Speichern", () => saveConfig(section), "primary", "fa-save"),
+      fuerAlle(SECTION_LABELS[section], configSetzen(section)),
+    );
+    const seite = el("div", {}, ...teile.map(([titel, skip], i) => group(titel, i ? null : hint(HINTS.lora), renderMessage(schema, msg, { skip }))), speichern);
+    seite.addEventListener("change", () => (state.dirty = true));
+    return seite;
+  }
   const box = group(
     SECTION_LABELS[section] ?? section,
     HINTS[section] ? hint(HINTS[section]) : null,
@@ -630,6 +739,8 @@ function pageContent() {
   if (p === "messages") return pageMessages();
   if (p === "nodes") return pageNodes();
   if (p === "channels") return pageChannels();
+  if (p === "info") return infoRow();
+  if (p === "cfg:lora" && window.ThinkKiraHost) return configBox("lora"); // hat eigene Abschnitte
   if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)));
   if (p === "modules") return pageModules();
   if (p === "kira") return pageKira();
@@ -654,7 +765,10 @@ function render() {
     }),
   ];
   if (!("serial" in navigator) && !("bluetooth" in navigator)) kids.push(el("div", { class: "alert alert-warning" }, "Dein Browser kann nicht auf USB oder Bluetooth zugreifen. Bitte Chrome oder Edge am Computer verwenden."));
-  if (!connected && !window.ThinkKiraHost) {
+  const go = (id) => ((state.page = id), render());
+  if (window.ThinkKiraHost) return einstellungenZeigen(root, { oben: kids, aus: !connected, gruppen: gruppen(), seite: state.page, go, content: pageContent, rerender: render });
+
+  if (!connected) {
     kids.push(
       el(
         "ol",
@@ -664,16 +778,8 @@ function render() {
         el("li", {}, "Warten, bis alle Einstellungen geladen sind. Danach Bereich wählen, ändern, „Speichern“."),
       ),
     );
-  } else if (connected) {
+  } else {
     kids.push(infoRow());
-    const go = (id) => ((state.page = id), render());
-    if (window.ThinkKiraHost) {
-      // App-Stil im ThinkKira-Programm (Kacheln am Handy, Liste am PC)
-      const a = appSeiten({ pages: PAGES, page: state.page, unread: state.unread, go, content: pageContent, rerender: render });
-      if (a.detail) kids.pop(); // Info-Zeile nur in der Übersicht
-      kids.push(a.box);
-      return void root.replaceChildren(...kids.filter(Boolean));
-    }
     const pick = el("select", { class: "form-select mb-3 d-md-none", "aria-label": "Bereich wählen", onchange: (e) => go(e.target.value) });
     for (const pg of PAGES) pick.append(el("option", { value: pg.id, selected: state.page === pg.id ? "" : null }, pg.title + (pg.id === "messages" && state.unread ? ` (${state.unread} neu)` : "")));
     const nav = el("ul", { class: "nav nav-pills flex-wrap gap-1 mb-3 d-none d-md-flex" });

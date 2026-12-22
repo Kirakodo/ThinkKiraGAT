@@ -122,51 +122,6 @@ export function showMsg(text, bad = false) {
   msgTimer = setTimeout(() => msgBox.replaceChildren(), bad ? 15000 : 6000);
 }
 
-// App-Stil im ThinkKira-Programm: am Handy Kacheln, ein Tipp öffnet den Bereich (mit „Übersicht“ zurück);
-// am PC (ab 900 px) Liste links, Inhalt rechts. Aussehen kommt vom Programm (CSS-Klassen tk-a-*).
-// o = { pages, page, unread, go(id), content(), rerender() }; Ergebnis { box, detail } (detail = Handy zeigt einen Bereich)
-let appUebersicht = true;
-let appBreite = null;
-export function appSeiten(o) {
-  if (!appBreite) {
-    appBreite = matchMedia("(min-width: 900px)");
-    appBreite.addEventListener("change", () => o.rerender());
-  }
-  const ic = (n) => el("i", { class: "fas " + n, "aria-hidden": "true" });
-  const badge = (pg) => (pg.id === "messages" && o.unread ? el("span", { class: "badge text-bg-danger" }, String(o.unread)) : "");
-  const oeffne = (id) => {
-    appUebersicht = false;
-    o.go(id);
-  };
-  if (appBreite.matches) {
-    const liste = el("nav", { class: "tk-a-liste" });
-    for (const pg of o.pages)
-      liste.append(el("button", { type: "button", class: "tk-a-eintrag" + (o.page === pg.id ? " aktiv" : ""), onclick: () => oeffne(pg.id) }, ic(pg.ic), el("span", {}, pg.title), badge(pg)));
-    return { box: el("div", { class: "tk-a-pc" }, liste, el("div", { class: "tk-a-inhalt" }, o.content())), detail: false };
-  }
-  if (appUebersicht) {
-    const kacheln = el("div", { class: "tk-a-kacheln" });
-    for (const pg of o.pages) kacheln.append(el("button", { type: "button", class: "tk-a-kachel", onclick: () => oeffne(pg.id) }, ic(pg.ic), el("span", {}, pg.title), badge(pg)));
-    return { box: kacheln, detail: false };
-  }
-  const titel = o.pages.find((p) => p.id === o.page)?.title ?? "";
-  const zurueck = el(
-    "button",
-    {
-      type: "button",
-      class: "tk-a-zurueck",
-      onclick: () => {
-        appUebersicht = true;
-        o.rerender();
-        window.scrollTo(0, 0);
-      },
-    },
-    ic("fa-chevron-left"),
-    el("span", {}, "Übersicht"),
-  );
-  return { box: el("div", { class: "tk-a-detail" }, el("div", { class: "tk-a-kopf" }, zurueck, el("b", {}, titel)), o.content()), detail: true };
-}
-
 // Designer im App-Stil (nur im ThinkKira-Programm): Vorschau oben (Handy) bzw. rechts (PC) und immer sichtbar,
 // darunter Chips für die Bereiche, es ist immer nur ein Bereich offen. karten = Bootstrap-Karten mit .card-header.
 let appTeil = 0;
