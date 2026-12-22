@@ -14,6 +14,7 @@ import { SECTION_LABELS } from "./labels.js";
 import { deviceBar, showMsg } from "./devicebar.js";
 import { einstellungenZeigen, enumText, werte, feldNamen, funkAbschnitte, dateiWaehlen } from "./einstellungen.js";
 import { fuerAlleKnopf, einstellungen } from "./fueralle.js";
+import { kiraBefehl, geschrieben, seitenSchutz } from "./speichern.js";
 
 const P = Protobuf;
 const STATUS_CONFIGURED = 7;
@@ -39,6 +40,7 @@ const state = {
 };
 const KIRA_PORT = 287;
 let root;
+const schutz = seitenSchutz(); // offene Seite nicht neu zeichnen, solange dort etwas geändert wird
 
 // ---------- Verbindung ----------
 async function connect(kind) {
@@ -47,7 +49,7 @@ async function connect(kind) {
     // "host": Verbindung des ThinkKira-Programms mitbenutzen
     const transport = kind === "host" ? await window.ThinkKiraHost.transport() : kind === "serial" ? await TransportWebSerial.create(115200) : await TransportWebBluetooth.create();
     const device = new MeshDevice(transport);
-    Object.assign(state, { device, transport, transportKind: kind === "host" ? { serial: "USB", wlan: "WLAN", ble: "Bluetooth" }[window.ThinkKiraHost?.art] || "Programm" : kind === "serial" ? "USB" : "Bluetooth", config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now() });
+    Object.assign(state, { device, transport, transportKind: kind === "host" ? { serial: "USB", wlan: "WLAN", ble: "Bluetooth" }[window.ThinkKiraHost?.art] || "Programm" : kind === "serial" ? "USB" : "Bluetooth", config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now(), kira: null, nameEntwurf: null });
     state.nodes.clear();
 
     let gelesen = false;
@@ -94,6 +96,11 @@ async function connect(kind) {
       if (!v || v.portnum !== KIRA_PORT) return;
       kiraLine(new TextDecoder().decode(v.payload));
     });
+    // Startet das Gerät gerade noch, geht die erste Anfrage verloren: nachfassen, bis etwas kommt
+    const nachfassen = setInterval(() => {
+      if (state.device !== device || state.status === "verbunden") return clearInterval(nachfassen);
+      if (Date.now() - state.lastFrame > 4000) device.configure().catch(() => {});
+    }, 5000);
     await device.configure();
   } catch (e) {
     console.error(e);
@@ -128,13 +135,16 @@ async function disconnect() {
 window.addEventListener("beforeunload", (e) => state.device && state.dirty && e.preventDefault());
 window.addEventListener("pagehide", () => state.device && closeConnection(state.device, state.transport));
 
-// Nach dem Speichern startet das Gerät oft neu: kommt 6 s nichts mehr, Verbindung sauber trennen
+// Nach dem Speichern startet das Gerät neu (nach etwa 7 s). 25 s lang jede Sekunde nachfragen; kommt 4 s nichts mehr,
+// ist es ein Neustart: Verbindung sauber trennen. Im ThinkKira-Programm verbindet sich das Werkzeug von selbst wieder
+// und liest dabei die gespeicherten Werte vom Gerät.
 async function watchReboot(dev) {
   const t0 = Date.now();
-  while (Date.now() - t0 < 15000) {
-    await new Promise((r) => setTimeout(r, 2000));
+  while (Date.now() - t0 < 25000) {
     if (state.device !== dev) return;
-    if (Date.now() - state.lastFrame > 6000) {
+    if (dev.queue?.queue?.every((q) => q.sent)) kiraSend("hb");
+    await new Promise((r) => setTimeout(r, 1000));
+    if (state.device === dev && Date.now() - state.lastFrame > 4000) {
       await closeConnection(dev, state.transport);
       resetConnection("Gerät startet neu. Verbindung getrennt. Bitte danach neu verbinden.");
       return;
@@ -143,18 +153,19 @@ async function watchReboot(dev) {
 }
 
 function setStatus(s) {
+  if (state.status === s) return renderSoon(); // z. B. meldet configure() „verbunden“ nach 60 s noch einmal
   state.status = s;
   render();
 }
-let renderTimer;
+let renderTimer = 0;
+// Auffrischen, weil etwas vom Gerät kam. Die offene Seite bleibt stehen, solange dort jemand tippt oder etwas geändert hat.
 function renderSoon() {
-  // nicht neu zeichnen, während jemand tippt (sonst gehen Eingaben verloren)
-  clearTimeout(renderTimer);
+  if (renderTimer) return;
   renderTimer = setTimeout(() => {
-    const a = document.activeElement;
-    if (root?.contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && state.page !== "messages" && !a.closest(".tk-e-links")) return renderSoon();
-    render();
-  }, 200);
+    renderTimer = 0;
+    if (schutz.gedrueckt) return renderSoon(); // sonst geht der Klick verloren
+    render(true);
+  }, 150);
 }
 const toast = (t, bad = false) => showMsg(t, bad);
 
@@ -178,34 +189,56 @@ function kiraLine(t) {
   else if (t.startsWith("err|")) toast("Gerät: " + t.slice(4), true);
 }
 const posWaiters = [];
-function kiraSend(text) {
-  return state.device?.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
+// true, sobald der Befehl beim Gerät ist (siehe speichern.js)
+const kiraSend = (cmd) => kiraBefehl(state.device, cmd);
+// Vom Nutzer ausgelöst: sagt Bescheid, wenn es nicht geklappt hat
+async function kiraSpeichern(cmd) {
+  const ok = await kiraSend(cmd);
+  if (!ok) toast(new TextEncoder().encode(cmd).length > 233 ? "Zu lang. Bitte kürzen und noch einmal speichern." : "Nicht gespeichert: Das Gerät nimmt keine Daten an.", true);
+  return ok;
 }
+// Einstellungen neu vom Gerät lesen (z. B. ändert ein Energieprofil auch GPS und Bluetooth)
+async function neuLesen(...bereiche) {
+  const d = state.device;
+  if (!d) return;
+  const T = P.Admin.AdminMessage_ConfigType;
+  for (const b of bereiche) d.getConfig(T[b.toUpperCase() + "_CONFIG"])?.catch?.(() => {});
+  await geschrieben(d);
+  await new Promise((r) => setTimeout(r, 600));
+}
+
 const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt", nodeage: "Knoten ausblenden" };
 
 // ---------- Speichern ----------
 async function withEdit(fn) {
   const d = state.device;
   if (!d) return toast("Bitte zuerst das Gerät verbinden.", true);
+  if (root?.querySelector(".is-invalid")) return toast("Bitte zuerst die rot markierten Felder prüfen.", true);
   const b = document.activeElement?.tagName === "BUTTON" ? document.activeElement : null;
   const label = b?.innerHTML;
+  let ok = false; // Rückgabe: alles zum Gerät geschrieben
   if (b) {
     b.disabled = true;
     b.replaceChildren(el("span", { class: "spinner-border spinner-border-sm me-1", "aria-hidden": "true" }), "Speichere …");
   }
   try {
     // nicht auf Bestätigungen warten (kommen nicht immer): fertig, wenn alles zum Gerät geschrieben ist
-    const quiet = (pr) => pr?.catch?.((e) => console.warn("Speichern:", e));
+    // Echte Fehler (z. B. zu groß für ein Paket) und Ablehnungen vom Gerät aber melden, nur „Timeout“ (3) nicht.
+    let fehler = null;
+    const quiet = (pr) =>
+      pr?.catch?.((e) => {
+        console.warn("Speichern:", e);
+        if (e instanceof Error) fehler ??= e;
+        else if (e?.error && e.error !== 3) fehler ??= deFehler("Das Gerät hat die Einstellung abgelehnt.");
+      });
     quiet(d.beginEditSettings?.());
     quiet(fn(d));
     quiet(d.commitEditSettings());
-    const t0 = Date.now();
-    while (d.queue?.queue?.some((q) => !q.sent)) {
-      if (Date.now() - t0 > 15000) throw deFehler("Das Gerät nimmt keine Daten an.");
-      await new Promise((r) => setTimeout(r, 100));
-    }
+    if (!(await geschrieben(d))) throw deFehler("Das Gerät nimmt keine Daten an.");
+    if (fehler) throw fehler;
     toast("Gespeichert. Das Gerät übernimmt die Einstellungen (startet ggf. neu).");
     state.dirty = false;
+    ok = true;
     watchReboot(d);
     if (b) b.replaceChildren(icon("fa-check"), "Gespeichert");
   } catch (e) {
@@ -219,9 +252,12 @@ async function withEdit(fn) {
         b.innerHTML = label;
       }, 3000);
   }
+  return ok;
 }
-const saveConfig = (section) => withEdit((d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: state.config[section] } })));
-const saveModule = (section) => withEdit((d) => d.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: section, value: state.moduleConfig[section] } })));
+// msg = Werte der gezeigten Seite. state.config kann inzwischen eine neue Antwort vom Gerät enthalten
+const zeigen = (wo, section, msg) => (msg ? (wo[section] = msg) : wo[section]);
+const saveConfig = (section, msg) => withEdit((d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: zeigen(state.config, section, msg) } })));
+const saveModule = (section, msg) => withEdit((d) => d.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: section, value: zeigen(state.moduleConfig, section, msg) } })));
 
 // ---------- Sicherung ----------
 function backupObject() {
@@ -261,9 +297,9 @@ const icon = (name) => el("i", { class: "fas " + name + " me-1" });
 const btn = (text, onclick, kind = "primary", ic) => el("button", { type: "button", class: "btn btn-sm btn-" + kind + " me-2 mt-2", onclick }, ic ? icon(ic) : null, text);
 // „Für alle übernehmen“ (nur im ThinkKira-Programm mit mehreren verbundenen Geräten): fn(d) setzt die Einstellung
 const fuerAlle = (was, fn) => fuerAlleKnopf({ was, hier: () => withEdit(fn), senden: einstellungen(fn), klasse: "me-2 mt-2" });
-const configSetzen = (section) => (d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: state.config[section] } }));
-const moduleSetzen = (section) => (d) =>
-  d.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: section, value: state.moduleConfig[section] } }));
+const configSetzen = (section, msg) => (d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: zeigen(state.config, section, msg) } }));
+const moduleSetzen = (section, msg) => (d) =>
+  d.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: section, value: zeigen(state.moduleConfig, section, msg) } }));
 const grid = (...cols) => el("div", { class: "row g-3 mb-3" }, ...cols.filter(Boolean).map((c) => el("div", { class: "col-lg-6" }, c)));
 const hint = (t) => el("div", { class: "form-text mb-2" }, t);
 const hex = (n) => "!" + (n >>> 0).toString(16).padStart(8, "0");
@@ -348,8 +384,7 @@ function gruppen() {
     ic,
     an: k?.[key] === "1",
     setzen: async (an) => {
-      await kiraSend(`kset|${key}=${an ? 1 : 0}`);
-      state.kira = { ...state.kira, [key]: an ? "1" : "0" };
+      if (await kiraSpeichern(`kset|${key}=${an ? 1 : 0}`)) state.kira = { ...state.kira, [key]: an ? "1" : "0" };
     },
   });
   return [
@@ -416,16 +451,30 @@ function infoRow() {
   );
 }
 
+async function nameSpeichern(user) {
+  user.longName = user.longName.trim();
+  user.shortName = user.shortName.trim();
+  if (!user.longName || !user.shortName) return toast("Bitte beide Namen eingeben.", true); // leer behält die Firmware den alten
+  if (!(await withEdit((d) => d.setOwner(user)))) return;
+  // Das Gerät schickt den eigenen Namen erst nach dem Neustart wieder: bis dahin hier übernehmen
+  const me = state.nodes.get(state.myNodeNum);
+  if (me) me.user = clone(P.Mesh.UserSchema, user);
+  state.nameEntwurf = null;
+  window.ThinkKiraHost?.nameGeaendert?.(user.longName);
+  renderSoon();
+}
+
 function pageDevice() {
   const me = state.nodes.get(state.myNodeNum);
   let nameBox = null;
   if (me?.user) {
-    const user = clone(P.Mesh.UserSchema, me.user);
+    // Entwurf behalten: die Seite wird auch neu gezeichnet, wenn etwas vom Gerät kommt
+    const user = state.nameEntwurf ?? clone(P.Mesh.UserSchema, me.user);
     nameBox = group(
       "Name",
-      hint("Langer Name bis 39 Zeichen, Kurzname 4 Zeichen (erscheint im Funknetz und auf dem Display)."),
-      renderMessage(P.Mesh.UserSchema, user, { skip: ["id", "macaddr", "hwModel", "publicKey", "role", "isUnmessagable"] }),
-      btn("Name speichern", () => withEdit((d) => d.setOwner(user)), "primary", "fa-save"),
+      hint("Langer Name bis 24 Zeichen, Kurzname 4 Zeichen, Umlaute zählen doppelt. Erscheint im Funknetz und auf dem Display."),
+      renderMessage(P.Mesh.UserSchema, user, { skip: ["id", "macaddr", "hwModel", "publicKey", "role", "isUnmessagable"], onChange: () => (state.nameEntwurf = user) }),
+      btn("Name speichern", () => nameSpeichern(user), "primary", "fa-save"),
     );
   }
   return el("div", {}, grid(nameBox, configBox("device")));
@@ -441,8 +490,8 @@ function configBox(section) {
     const speichern = el(
       "div",
       { class: "tk-e-knoepfe" },
-      btn("Speichern", () => saveConfig(section), "primary", "fa-save"),
-      fuerAlle(SECTION_LABELS[section], configSetzen(section)),
+      btn("Speichern", () => saveConfig(section, msg), "primary", "fa-save"),
+      fuerAlle(SECTION_LABELS[section], configSetzen(section, msg)),
     );
     const seite = el("div", {}, ...teile.map(([titel, skip], i) => group(titel, i ? null : hint(HINTS.lora), renderMessage(schema, msg, { skip }))), speichern);
     seite.addEventListener("change", () => (state.dirty = true));
@@ -452,9 +501,9 @@ function configBox(section) {
     SECTION_LABELS[section] ?? section,
     HINTS[section] ? hint(HINTS[section]) : null,
     renderMessage(schema, msg, { skip: HIDE[section] ?? [] }),
-    btn("Speichern", () => saveConfig(section), "primary", "fa-save"),
+    btn("Speichern", () => saveConfig(section, msg), "primary", "fa-save"),
     // WLAN (Adresse, Passwort) und Sicherheit (Schlüssel) gehören zu genau einem Gerät
-    ["network", "security"].includes(section) ? null : fuerAlle(SECTION_LABELS[section] ?? section, configSetzen(section)),
+    ["network", "security"].includes(section) ? null : fuerAlle(SECTION_LABELS[section] ?? section, configSetzen(section, msg)),
   );
   box.addEventListener("change", () => (state.dirty = true));
   return box;
@@ -465,7 +514,7 @@ function pageChannels() {
   for (let i = 0; i < 8; i++) {
     const ch = state.channels[i];
     if (!ch) continue;
-    boxes.push(group(`Kanal ${i}${i === 0 ? " (primär)" : ""}`, renderMessage(P.Channel.ChannelSchema, ch, { skip: ["index"] }), btn(`Kanal ${i} speichern`, () => withEdit((d) => d.setChannel(ch)), "primary", "fa-save")));
+    boxes.push(group(`Kanal ${i}${i === 0 ? " (primär)" : ""}`, renderMessage(P.Channel.ChannelSchema, ch, { skip: ["index"] }), btn(`Kanal ${i} speichern`, () => withEdit((d) => d.setChannel((state.channels[i] = ch))), "primary", "fa-save")));
   }
   const alle = fuerAlle("Alle Kanäle (Namen, Schlüssel, Einstellungen)", (d) => state.channels.forEach((ch) => ch && d.setChannel(ch)));
   return el("div", {}, alle ? el("div", { class: "mb-2" }, alle) : null, hint("Kanal 0 ist der Hauptkanal. Rolle „Disabled“ schaltet einen Kanal aus. Gleicher Name und Schlüssel = gleicher Kanal wie die anderen."), grid(...boxes));
@@ -476,7 +525,7 @@ function pageModules() {
   for (const f of P.ModuleConfig.ModuleConfigSchema.fields) {
     const msg = state.moduleConfig[f.localName];
     if (!msg || HIDE_MODULES.includes(f.localName)) continue;
-    boxes.push(group(SECTION_LABELS[f.localName] ?? f.localName, renderMessage(f.message, msg), btn("Speichern", () => saveModule(f.localName), "primary", "fa-save"), fuerAlle(SECTION_LABELS[f.localName] ?? f.localName, moduleSetzen(f.localName))));
+    boxes.push(group(SECTION_LABELS[f.localName] ?? f.localName, renderMessage(f.message, msg), btn("Speichern", () => saveModule(f.localName, msg), "primary", "fa-save"), fuerAlle(SECTION_LABELS[f.localName] ?? f.localName, moduleSetzen(f.localName, msg))));
   }
   return grid(...boxes);
 }
@@ -484,7 +533,7 @@ function pageModules() {
 function pageKira() {
   const k = state.kira;
   if (!k)
-    return grid(group("ThinkKira", el("div", { class: "text-muted small" }, "Einstellungen werden geladen … (ab Firmware 0.5.0)"), btn("Neu laden", () => kiraSend("kget"), "outline-secondary", "fa-sync")));
+    return grid(group("ThinkKira", el("div", { class: "text-muted small" }, "Einstellungen werden geladen … (ab Firmware 0.5.0)"), btn("Neu laden", () => (schutz.frei(), kiraSend("kget")), "outline-secondary", "fa-sync")));
   const f = { ...k };
   const sel = (key, opts) => {
     const s = el("select", { class: "form-select form-select-sm", onchange: (e) => (f[key] = e.target.value) });
@@ -502,17 +551,19 @@ function pageKira() {
   const replies = el("textarea", { rows: "8", class: "form-control form-control-sm" }, (f.replies ?? "").split(";").join("\n"));
   const save = async () => {
     f.replies = replies.value.split("\n").map((x) => x.trim().replace(/[;|]/g, ",")).filter(Boolean).join(";");
-    if (f.replies.length > 169) return toast("Schnellantworten: zusammen höchstens 169 Zeichen.", true);
+    if (new TextEncoder().encode(f.replies).length > 169) return toast("Schnellantworten: zusammen höchstens 169 Zeichen.", true);
     const [h, m] = alarmTime.value.split(":").map(Number);
     f.alarm = `${alarmOn.checked ? 1 : 0},${(h || 0) * 100 + (m || 0)},${f._days}`;
-    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage"].filter((x) => String(f[x]) !== String(k[x]));
+    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage"].filter((x) => String(f[x]) !== String(state.kira[x])); // Stand jetzt, nicht beim Öffnen der Seite
     if (!keys.length) return toast("Keine Änderungen.");
     for (const x of keys) {
-      await kiraSend(`kset|${x}=${f[x]}`);
-      await new Promise((r) => setTimeout(r, 300));
+      if (!(await kiraSpeichern(`kset|${x}=${f[x]}`))) return;
     }
-    state.kira = { ...k, ...Object.fromEntries(keys.map((x) => [x, String(f[x])])) };
+    state.kira = { ...state.kira, ...Object.fromEntries(keys.map((x) => [x, String(f[x])])) };
+    renderSoon();
     if (keys.includes("radio") || keys.includes("profile")) watchReboot(state.device);
+    // Das Profil ändert auch GPS und Bluetooth: neu lesen, sonst setzt „Speichern“ dort alte Werte zurück
+    if (keys.includes("profile")) await neuLesen("position", "bluetooth");
   };
   return grid(
     group(
@@ -536,7 +587,7 @@ function pageKira() {
       row("Tage", alarmDays),
     ),
     group("Schnellantworten", hint("Eine Antwort pro Zeile, zusammen höchstens 169 Zeichen. Am Gerät: Nachrichten → Mitte."), replies,
-      btn("Alles speichern", save, "primary", "fa-save"), btn("Neu laden", () => kiraSend("kget"), "outline-secondary", "fa-sync")),
+      btn("Alles speichern", save, "primary", "fa-save"), btn("Neu laden", () => (schutz.frei(), kiraSend("kget")), "outline-secondary", "fa-sync")),
   );
 }
 
@@ -758,8 +809,14 @@ function pageContent() {
   return null;
 }
 
-function render() {
+function render(hintergrund = false) {
   if (!root) return;
+  schutz.an(root);
+  const auswahlOffen = schutz.tippt && document.activeElement.tagName === "SELECT"; // Nachrichten: Entwurf bleibt von selbst
+  const still = hintergrund && !!state.device && (state.page === "messages" ? auswahlOffen : schutz.geaendert || schutz.tippt);
+  if (!still) schutz.frei();
+  else if (!schutz.geaendert) setTimeout(renderSoon, 500); // Cursor steht nur im Feld: später nachholen
+  if (still && !window.ThinkKiraHost) return;
   const connected = !!state.device;
   const ok = state.status === "verbunden";
   const kids = [
@@ -775,7 +832,7 @@ function render() {
   ];
   if (!("serial" in navigator) && !("bluetooth" in navigator)) kids.push(el("div", { class: "alert alert-warning" }, "Dein Browser kann nicht auf USB oder Bluetooth zugreifen. Bitte Chrome oder Edge am Computer verwenden."));
   const go = (id) => ((state.page = id), render());
-  if (window.ThinkKiraHost) return einstellungenZeigen(root, { oben: kids, aus: !connected, gruppen: gruppen(), seite: state.page, go, content: pageContent, rerender: render });
+  if (window.ThinkKiraHost) return einstellungenZeigen(root, { oben: kids, aus: !connected, gruppen: gruppen(), seite: state.page, go, content: pageContent, still, leise: renderSoon, rerender: render });
 
   if (!connected) {
     kids.push(

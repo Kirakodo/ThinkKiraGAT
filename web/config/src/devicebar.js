@@ -17,10 +17,14 @@ export const barButton = (text, ic, kind, onclick, disabled = false, title = "")
 export const kiraHost = () => (typeof window !== "undefined" && window.ThinkKiraHost?.version >= 1 ? window.ThinkKiraHost : null);
 let hostBar = null; // zuletzt gezeigte Leiste (o)
 let hostVersuch = 0;
+let hostTimer = 0;
 function hostAuto(o) {
   const h = kiraHost();
   hostBar = o;
-  if (!h || !h.verbunden || o.connected || o.busy || Date.now() - hostVersuch < 8000) return;
+  clearTimeout(hostTimer);
+  if (!h || !h.verbunden || o.connected || o.busy) return;
+  const rest = hostVersuch + 8000 - Date.now();
+  if (rest > 0) return void (hostTimer = setTimeout(() => hostAuto(hostBar), rest)); // gleich noch einmal, nicht hängen bleiben
   hostVersuch = Date.now();
   queueMicrotask(() => o.connect("host"));
 }

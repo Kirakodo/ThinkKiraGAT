@@ -49,6 +49,7 @@ let suchtext = "";
 let rolle = 0; // Scroll-Stand der Liste am Handy
 let stand = ""; // was die Liste gerade zeigt; nur bei Änderung neu bauen (sonst gehen Tipps und Fokus verloren)
 let teile = null;
+let gezeigt = null; // Bereich, der gerade rechts steht
 
 const alleZeilen = () => o.gruppen.flatMap((g) => g.zeilen.filter(Boolean));
 const zeileMit = (id) => alleZeilen().find((z) => z.id === id);
@@ -65,11 +66,12 @@ async function tippen(id) {
   }
   document.activeElement?.blur?.(); // sonst zeigt „Speichere …“ seinen Zustand in der Zeile
   await z.aktion();
-  o.rerender();
+  (o.leise ?? o.rerender)();
 }
 async function schalten(id, wert) {
   await zeileMit(id)?.setzen(wert);
-  o.rerender();
+  stand = ""; // Schalter immer mit dem Stand des Geräts abgleichen
+  (o.leise ?? o.rerender)();
 }
 const gesperrt = (z) => !!o.aus && !z.immer;
 
@@ -136,6 +138,7 @@ function bauen() {
 
 // Zeichnet die Einstellungen in root. Die Liste bleibt dabei stehen (Suchfeld, Scroll-Stand), nur Geändertes wird neu gebaut.
 // neu = { oben: [Elemente darüber], aus (kein Gerät verbunden), seite, go(id), content(), rerender(), tr(text),
+//   leise() (im Hintergrund auffrischen), still (offenen Bereich stehen lassen: dort wird gerade etwas geändert),
 //   gruppen: [{ titel, zeilen: [{ id, titel, ic, wert, suche: [Wörter], neu (Anzahl), gefahr,
 //     immer (geht auch ohne Gerät), aktion() | setzen(wert) + an [+ optionen: [[wert, text]]] }] }] }
 export function einstellungenZeigen(root, neu) {
@@ -156,7 +159,10 @@ export function einstellungenZeigen(root, neu) {
   if (box.parentNode !== root) root.replaceChildren(box);
   else for (const k of [...root.children]) if (k !== box) k.remove();
   box.before(...(o.oben ?? []).filter(Boolean));
-  if (detail) {
+  if (detail && o.still && rechts.childElementCount && gezeigt === o.seite) {
+    // nur die Liste auffrischen
+  } else if (detail) {
+    gezeigt = o.seite;
     const titel = zeileMit(o.seite)?.titel ?? "";
     const zurueck = breit.matches
       ? null

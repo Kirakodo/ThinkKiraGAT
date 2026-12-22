@@ -9,6 +9,7 @@ import { TransportSerial } from "./serial.js";
 import { kiraHost } from "./devicebar.js";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { fuerAlleKnopf } from "./fueralle.js";
+import { kiraBefehl } from "./speichern.js";
 import { appTeile } from "./devicebar.js";
 
 const KEY = "thinkkira-gat-design";
@@ -183,10 +184,7 @@ function onLine(line) {
   } else if (line.startsWith("err|")) msg("Gerät: " + line.slice(4), true);
 }
 
-async function send(text) {
-  if (!dev.device) return;
-  await dev.device.sendPacket(new TextEncoder().encode(text), KIRA_PORT, "self", 0, false, false).catch((e) => console.warn(e));
-}
+const send = (text) => kiraBefehl(dev.device, text); // true, sobald der Befehl beim Gerät ist
 
 async function loadFromDevice(take = true) {
   pendingLoad = take;
@@ -199,7 +197,7 @@ async function sendDesign(quiet = false) {
   const line = toLine(d);
   if (line.length > 215 || d.replies.map(clean).filter(Boolean).join(";").length > MAX_REPLIES_TOTAL)
     return msg(`Schnellantworten zu lang (zusammen höchstens ${MAX_REPLIES_TOTAL} Zeichen).`, true);
-  await send("kset|design=" + line);
+  if (!(await send("kset|design=" + line))) return msg("Nicht gespeichert: Das Gerät nimmt keine Daten an.", true);
   if (!quiet) msg("Design ans Gerät übertragen.");
 }
 

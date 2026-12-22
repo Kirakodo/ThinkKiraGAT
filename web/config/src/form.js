@@ -2,9 +2,16 @@
 // So deckt der Configurator alle Meshtastic-Einstellungen ab, auch neue nach Updates.
 import { ScalarType, create } from "@bufbuild/protobuf";
 import { humanize, enumLabel } from "./labels.js";
+import { grenze, aufBytes } from "./grenzen.js";
 
 const INT64 = new Set([ScalarType.INT64, ScalarType.UINT64, ScalarType.FIXED64, ScalarType.SFIXED64, ScalarType.SINT64]);
 const FLOATS = new Set([ScalarType.FLOAT, ScalarType.DOUBLE]);
+const UINTS = new Set([ScalarType.UINT32, ScalarType.FIXED32, ScalarType.UINT64, ScalarType.FIXED64]);
+// Erlaubter Bereich einer Zahl (Protokoll, bei manchen Feldern enger am Gerät)
+const bereich = (scalar, g) => {
+  if (FLOATS.has(scalar) || INT64.has(scalar)) return { min: UINTS.has(scalar) ? 0 : -Infinity, max: Infinity };
+  return g?.max !== undefined ? g : UINTS.has(scalar) ? { min: 0, max: 0xffffffff } : { min: -0x80000000, max: 0x7fffffff };
+};
 const SECRET = /psk|password|privateKey/i;
 
 const el = (tag, attrs = {}, ...kids) => {
@@ -29,7 +36,7 @@ export function unb64(text) {
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 }
 
-function scalarInput(field, scalar, get, set) {
+function scalarInput(field, scalar, get, set, g) {
   const id = "tk-" + Math.random().toString(36).slice(2);
   let input;
   if (scalar === ScalarType.BOOL) {
@@ -39,13 +46,19 @@ function scalarInput(field, scalar, get, set) {
   } else if (scalar === ScalarType.STRING) {
     input = el("input", { type: SECRET.test(field.localName) ? "password" : "text", id, class: "form-control form-control-sm" });
     input.value = get() ?? "";
-    input.addEventListener("input", () => set(input.value));
+    input.addEventListener("input", () => {
+      const v = aufBytes(input.value, g);
+      if (v !== input.value) input.value = v;
+      set(v);
+    });
   } else if (scalar === ScalarType.BYTES) {
     input = el("input", { type: SECRET.test(field.localName) ? "password" : "text", id, class: "form-control form-control-sm", placeholder: "Schlüssel (Base64)" });
     input.value = b64(get());
     input.addEventListener("change", () => {
       try {
-        set(unb64(input.value));
+        const v = unb64(input.value);
+        if (g && v.length > g) throw new Error("zu lang");
+        set(v);
         input.classList.remove("is-invalid");
       } catch {
         input.classList.add("is-invalid");
@@ -55,7 +68,11 @@ function scalarInput(field, scalar, get, set) {
     input = el("input", { type: "number", id, class: "form-control form-control-sm", step: FLOATS.has(scalar) ? "any" : "1" });
     input.value = String(get() ?? 0);
     input.addEventListener("input", () => {
-      if (input.value === "") return;
+      const { min, max } = bereich(scalar, g);
+      const n = Number(input.value);
+      const gut = input.value.trim() !== "" && n >= min && n <= max && (FLOATS.has(scalar) || Number.isInteger(n));
+      input.classList.toggle("is-invalid", !gut);
+      if (!gut) return;
       if (INT64.has(scalar)) set(BigInt(input.value));
       else set(FLOATS.has(scalar) ? parseFloat(input.value) : parseInt(input.value, 10));
     });
@@ -115,7 +132,7 @@ export function renderMessage(schema, msg, opts = {}) {
     switch (field.fieldKind) {
       case "scalar": {
         const custom = opts.custom?.[field.localName];
-        const { input, id } = custom ? custom(get, set) : scalarInput(field, field.scalar, get, set);
+        const { input, id } = custom ? custom(get, set) : scalarInput(field, field.scalar, get, set, grenze(schema, field.localName));
         box.append(row(label, input, id));
         break;
       }
@@ -143,12 +160,19 @@ export function renderMessage(schema, msg, opts = {}) {
         ta.value = (get() ?? []).map(toText).join("\n");
         ta.addEventListener("change", () => {
           const lines = ta.value.split("\n").map((s) => s.trim()).filter(Boolean);
+          const [je, anzahl] = [grenze(schema, field.localName) ?? []].flat();
           let vals;
-          if (field.listKind === "enum") vals = lines.map((s) => parseInt(s, 10));
-          else if (field.scalar === ScalarType.BYTES) vals = lines.map(unb64);
-          else if (field.scalar === ScalarType.STRING) vals = lines;
-          else if (INT64.has(field.scalar)) vals = lines.map((s) => BigInt(s));
-          else vals = lines.map(Number);
+          try {
+            if (field.listKind === "enum") vals = lines.map((s) => parseInt(s, 10));
+            else if (field.scalar === ScalarType.BYTES) vals = lines.map(unb64);
+            else if (field.scalar === ScalarType.STRING) vals = lines;
+            else if (INT64.has(field.scalar)) vals = lines.map((s) => BigInt(s));
+            else vals = lines.map(Number);
+            if (vals.some((v) => Number.isNaN(v) || (je && v.length > je)) || (anzahl && vals.length > anzahl)) throw new Error("ungültig");
+            ta.classList.remove("is-invalid");
+          } catch {
+            return ta.classList.add("is-invalid");
+          }
           set(vals);
         });
         box.append(row(label, ta, id, "ein Wert pro Zeile"));
