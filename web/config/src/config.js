@@ -311,7 +311,12 @@ const ENERGIE = { 0: "Wandern", 1: "Basis", 2: "Nur Nachrichten", 3: "Maximal sp
 function modulNamen(nurAktive) {
   return P.ModuleConfig.ModuleConfigSchema.fields
     .filter((f) => state.moduleConfig[f.localName] && !HIDE_MODULES.includes(f.localName))
-    .filter((f) => !nurAktive || state.moduleConfig[f.localName].enabled)
+    .filter((f) => {
+      if (!nurAktive) return true;
+      const m = state.moduleConfig[f.localName];
+      // Telemetrie hat kein „Aktiv“, sondern je Messung einen eigenen Schalter
+      return "enabled" in m ? m.enabled : Object.entries(m).some(([k, v]) => k.endsWith("Enabled") && v === true);
+    })
     .map((f) => SECTION_LABELS[f.localName] ?? f.localName);
 }
 async function sicherungEinspielen() {
@@ -333,6 +338,7 @@ function gruppen() {
   const cfg = (section, titel, ic, fn) => ({ id: "cfg:" + section, titel, ic, wert: wert(section, fn), suche: feldNamen(configSchema(section), HIDE[section]) });
   const me = state.nodes.get(state.myNodeNum);
   const akku = me?.deviceMetrics?.batteryLevel;
+  const andere = [...state.nodes.keys()].filter((n) => n !== state.myNodeNum).length; // ohne das eigene Gerät, wie auf der Seite „Knoten“
   const module = modulNamen(true);
   const [weckerAn, weckZeit] = (k?.alarm ?? "").split(",").map(Number);
   const wecker = weckerAn ? `Wecker ${String(Math.floor(weckZeit / 100)).padStart(2, "0")}:${String(weckZeit % 100).padStart(2, "0")}` : "Kein Wecker an";
@@ -366,7 +372,7 @@ function gruppen() {
       titel: "Mesh und Alltag",
       zeilen: [
         { id: "messages", titel: "Nachrichten", ic: "fa-envelope", neu: state.unread, wert: state.unread ? `${state.unread} neu` : "Keine neuen" },
-        { id: "nodes", titel: "Knoten", ic: "fa-users", wert: `${state.nodes.size} bekannt` },
+        { id: "nodes", titel: "Knoten", ic: "fa-users", wert: andere ? `${andere} ${andere === 1 ? "anderer" : "andere"}` : "Noch keine anderen" },
         { id: "weather", titel: "Wetter", ic: "fa-cloud-sun-rain", wert: wxCfg().server ? "WeatherNow eingetragen" : "Noch nicht eingerichtet", suche: ["WeatherNow", "API-Token"] },
       ],
     },
@@ -647,7 +653,10 @@ function distKm(a, b) {
 const kmText = (d) => (d === null ? "–" : d < 1 ? Math.round(d * 1000) + " m" : d.toFixed(d < 10 ? 1 : 0).replace(".", ",") + " km");
 
 function pageMessages() {
-  state.unread = 0;
+  if (state.unread) {
+    state.unread = 0;
+    renderSoon(); // Zahl in der Liste auch gleich zurücksetzen
+  }
   const chans = state.channels.filter((c) => c && c.role !== 0);
   const others = [...state.nodes.values()].filter((n) => n.num !== state.myNodeNum).sort((a, b) => (b.lastHeard ?? 0) - (a.lastHeard ?? 0));
   const sel = el("select", { class: "form-select form-select-sm", "aria-label": "Empfänger", onchange: (e) => ((state.msgTo = e.target.value), render()) });
