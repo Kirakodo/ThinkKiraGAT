@@ -185,6 +185,27 @@ export function renderMessage(schema, msg, opts = {}) {
   return box;
 }
 
+// Neuere Ja/Nein-Felder, die @meshtastic/core noch nicht kennt: stehen als „unbekanntes Feld“ in der Nachricht
+const NEU = { telemetry: [[14, "Geräte-Telemetrie ins Netz senden"]] };
+export function neueFelder(name, msg) {
+  return (NEU[name] ?? []).map(([no, label]) => {
+    const id = `tk-neu-${name}-${no}`;
+    const i = el("input", { type: "checkbox", class: "form-check-input", id });
+    i.checked = !!msg.$unknown?.some((u) => u.no === no && u.data[0]);
+    i.addEventListener("change", () => {
+      const rest = (msg.$unknown ?? []).filter((u) => u.no !== no);
+      msg.$unknown = [...rest, { no, wireType: 0, data: new Uint8Array([i.checked ? 1 : 0]) }];
+    });
+    return el("div", { class: "form-check form-switch mb-2" }, i, el("label", { class: "form-check-label", for: id }, label));
+  });
+}
+// Sicherung einspielen: JSON kennt das neue Feld nicht, deshalb hier wieder dazusetzen
+export function mitTelemetrie(mc, an) {
+  if (an && mc.payloadVariant.case === "telemetry") mc.payloadVariant.value.$unknown = [{ no: 14, wireType: 0, data: new Uint8Array([1]) }];
+  return mc;
+}
+export const telemetrieAn = (msg) => !!msg?.$unknown?.some((u) => u.no === 14 && u.data[0]);
+
 // Fehlermeldungen von Browser/Bibliotheken in verständliches Deutsch übersetzen.
 // Eigene, schon deutsche Meldungen: throw deFehler("…")
 export const deFehler = (text) => Object.assign(new Error(text), { de: true });

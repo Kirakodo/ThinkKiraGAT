@@ -9,7 +9,7 @@ import { MeshDevice, Protobuf } from "@meshtastic/core";
 import { TransportSerial as TransportWebSerial } from "./serial.js";
 import { TransportWebBluetooth } from "@meshtastic/transport-web-bluetooth";
 import { create, toJson, fromJson, clone } from "@bufbuild/protobuf";
-import { renderMessage, el, group, fehlerText, deFehler } from "./form.js";
+import { renderMessage, el, group, fehlerText, deFehler, neueFelder, telemetrieAn, mitTelemetrie } from "./form.js";
 import { SECTION_LABELS } from "./labels.js";
 import { deviceBar, showMsg } from "./devicebar.js";
 import { einstellungenZeigen, enumText, werte, feldNamen, funkAbschnitte, dateiWaehlen } from "./einstellungen.js";
@@ -265,6 +265,7 @@ function backupObject() {
   for (const [k, v] of Object.entries(state.config)) out.config[k] = toJson(P.Config.ConfigSchema, create(P.Config.ConfigSchema, { payloadVariant: { case: k, value: v } }));
   for (const [k, v] of Object.entries(state.moduleConfig))
     out.moduleConfig[k] = toJson(P.ModuleConfig.ModuleConfigSchema, create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: k, value: v } }));
+  out.telemetrieSenden = telemetrieAn(state.moduleConfig.telemetry);
   for (const ch of state.channels) if (ch) out.channels.push(toJson(P.Channel.ChannelSchema, ch));
   const me = state.nodes.get(state.myNodeNum);
   if (me?.user) out.owner = toJson(P.Mesh.UserSchema, me.user);
@@ -285,7 +286,7 @@ async function restoreBackup(file) {
   await withEdit((d) => {
     const all = [];
     for (const j of Object.values(data.config)) all.push(d.setConfig(fromJson(P.Config.ConfigSchema, j)));
-    for (const j of Object.values(data.moduleConfig ?? {})) all.push(d.setModuleConfig(fromJson(P.ModuleConfig.ModuleConfigSchema, j)));
+    for (const j of Object.values(data.moduleConfig ?? {})) all.push(d.setModuleConfig(mitTelemetrie(fromJson(P.ModuleConfig.ModuleConfigSchema, j), data.telemetrieSenden ?? telemetrieAn(state.moduleConfig.telemetry))));
     for (const j of data.channels ?? []) all.push(d.setChannel(fromJson(P.Channel.ChannelSchema, j)));
     if (data.owner) all.push(d.setOwner(fromJson(P.Mesh.UserSchema, data.owner)));
     return Promise.all(all);
@@ -306,18 +307,21 @@ const hex = (n) => "!" + (n >>> 0).toString(16).padStart(8, "0");
 
 // Was es beim GAT562 nicht gibt oder fest ist: ausblenden
 const HIDE = {
-  device: ["buttonGpio", "buzzerGpio"],
+  device: ["buttonGpio", "buzzerGpio", "doubleTapAsButtonPress", "disableTripleClick", "ledHeartbeatDisabled"],
   position: ["rxGpio", "txGpio", "gpsEnGpio"],
-  power: ["adcMultiplierOverride", "deviceBatteryInaAddress", "powermonEnables"],
-  display: ["oled", "compassOrientation", "wakeOnTapOrMotion"],
+  // Schlafzeiten und Stromsparmodus wirken nur auf ESP32, das GAT562 spart über das Energieprofil (Seite ThinkKira)
+  power: ["adcMultiplierOverride", "deviceBatteryInaAddress", "powermonEnables", "isPowerSaving", "waitBluetoothSecs", "sdsSecs", "lsSecs", "minWakeSecs"],
+  // eigene Oberfläche: nur „Bild drehen“ wirkt, der Rest steht auf der Seite ThinkKira und im Designer
+  display: ["screenOnSecs", "gpsFormat", "autoScreenCarouselSecs", "compassNorthTop", "units", "displaymode", "headingBold", "use12hClock", "oled", "compassOrientation", "wakeOnTapOrMotion", "useLongNodeName", "enableMessageBubbles"],
   lora: ["paFanDisabled"],
 };
-// nicht in der Firmware enthalten oder ohne Hardware (kein Mikrofon, kein RGB-Licht, kein WLAN)
-const HIDE_MODULES = ["audio", "paxcounter", "remoteHardware", "storeForward", "tak", "ambientLighting", "dropzone"];
+// Von den Meshtastic-Modulen ist nur Telemetrie eingebaut (MESHTASTIC_EXCLUDE_… in variants/…/platformio.ini), davon nur die Gerätewerte
+const MODULE = ["telemetry"];
+const HIDE_TELEMETRIE = ["environmentUpdateInterval", "environmentMeasurementEnabled", "environmentScreenEnabled", "environmentDisplayFahrenheit", "airQualityEnabled", "airQualityInterval", "airQualityScreenEnabled", "powerMeasurementEnabled", "powerUpdateInterval", "powerScreenEnabled", "healthMeasurementEnabled", "healthUpdateInterval", "healthScreenEnabled"];
 const HINTS = {
   lora: "Für Deutschland: Region EU_868. Sendeleistung höchstens 22 dBm am Chip, die Endstufe macht daraus bis 30 dBm (1 W). Nie ohne Antenne senden.",
   position: "GPS: Quectel L76K im Gerät. Feste Position nur, wenn GPS aus ist.",
-  power: "Akku 2500 mAh. Stromsparen verlängert die Laufzeit, Bluetooth geht dann nach einer Weile aus.",
+  power: "Akku 2500 mAh. Das Energieprofil stellst du auf der Seite „ThinkKira“ ein.",
   display: "Einstellungen für das 1,3\"-OLED. Wie es aussieht, zeigt der Designer.",
   bluetooth: "Bluetooth braucht das Handy (Meshtastic-App) und dieser Konfigurator ohne Kabel. PIN-Modus „fester PIN“ = immer gleicher PIN.",
   security: "Admin-Schlüssel nur ändern, wenn du weißt, wofür. Falsche Werte sperren die Fernverwaltung.",
@@ -346,12 +350,12 @@ const configSchema = (section) => P.Config.ConfigSchema.fields.find((f) => f.loc
 const ENERGIE = { 0: "Wandern", 1: "Basis", 2: "Nur Nachrichten", 3: "Maximal sparen", 4: "Automatik", 255: "Eigene Einstellungen" };
 function modulNamen(nurAktive) {
   return P.ModuleConfig.ModuleConfigSchema.fields
-    .filter((f) => state.moduleConfig[f.localName] && !HIDE_MODULES.includes(f.localName))
+    .filter((f) => state.moduleConfig[f.localName] && MODULE.includes(f.localName))
     .filter((f) => {
       if (!nurAktive) return true;
       const m = state.moduleConfig[f.localName];
       // Telemetrie hat kein „Aktiv“, sondern je Messung einen eigenen Schalter
-      return "enabled" in m ? m.enabled : Object.entries(m).some(([k, v]) => k.endsWith("Enabled") && v === true);
+      return telemetrieAn(m) || Object.entries(m).some(([k, v]) => k.endsWith("Enabled") && v === true);
     })
     .map((f) => SECTION_LABELS[f.localName] ?? f.localName);
 }
@@ -398,7 +402,7 @@ function gruppen() {
         cfg("bluetooth", "Bluetooth", "fa-mobile-alt", (b) => (b.enabled ? werte("An", enumText(C.Config_BluetoothConfig_PairingModeSchema, b.mode)) : "Aus")),
         cfg("position", "GPS", "fa-map-marker-alt", (p) => werte(enumText(C.Config_PositionConfig_GpsModeSchema, p.gpsMode), p.fixedPosition ? "feste Position" : "")),
         cfg("power", "Energie", "fa-battery-three-quarters", () => werte(ENERGIE[k?.profile], akku > 100 ? "lädt (USB)" : akku >= 0 ? `Akku ${akku} %` : "")),
-        cfg("display", "Anzeige", "fa-tv", (d) => werte(enumText(C.Config_DisplayConfig_DisplayUnitsSchema, d.units), d.use12hClock ? "12-Stunden-Uhr" : "24-Stunden-Uhr")),
+        cfg("display", "Anzeige", "fa-tv", (d) => (d.flipScreen ? "Bild gedreht" : "Normal")),
         cfg("security", "Sicherheit", "fa-lock", (s) => (s.publicKey?.length ? "Schlüssel vorhanden" : "Kein Schlüssel")),
         { id: "modules", titel: "Module", ic: "fa-puzzle-piece", wert: module.length ? module.join(", ") : "Keins aktiv", suche: modulNamen(false) },
       ],
@@ -514,7 +518,7 @@ function pageChannels() {
   for (let i = 0; i < 8; i++) {
     const ch = state.channels[i];
     if (!ch) continue;
-    boxes.push(group(`Kanal ${i}${i === 0 ? " (primär)" : ""}`, renderMessage(P.Channel.ChannelSchema, ch, { skip: ["index"] }), btn(`Kanal ${i} speichern`, () => withEdit((d) => d.setChannel((state.channels[i] = ch))), "primary", "fa-save")));
+    boxes.push(group(`Kanal ${i}${i === 0 ? " (primär)" : ""}`, renderMessage(P.Channel.ChannelSchema, ch, { skip: ["index", "uplinkEnabled", "downlinkEnabled"] }), btn(`Kanal ${i} speichern`, () => withEdit((d) => d.setChannel((state.channels[i] = ch))), "primary", "fa-save")));
   }
   const alle = fuerAlle("Alle Kanäle (Namen, Schlüssel, Einstellungen)", (d) => state.channels.forEach((ch) => ch && d.setChannel(ch)));
   return el("div", {}, alle ? el("div", { class: "mb-2" }, alle) : null, hint("Kanal 0 ist der Hauptkanal. Rolle „Disabled“ schaltet einen Kanal aus. Gleicher Name und Schlüssel = gleicher Kanal wie die anderen."), grid(...boxes));
@@ -524,8 +528,8 @@ function pageModules() {
   const boxes = [];
   for (const f of P.ModuleConfig.ModuleConfigSchema.fields) {
     const msg = state.moduleConfig[f.localName];
-    if (!msg || HIDE_MODULES.includes(f.localName)) continue;
-    boxes.push(group(SECTION_LABELS[f.localName] ?? f.localName, renderMessage(f.message, msg), btn("Speichern", () => saveModule(f.localName, msg), "primary", "fa-save"), fuerAlle(SECTION_LABELS[f.localName] ?? f.localName, moduleSetzen(f.localName, msg))));
+    if (!msg || !MODULE.includes(f.localName)) continue;
+    boxes.push(group(SECTION_LABELS[f.localName] ?? f.localName, ...neueFelder(f.localName, msg), renderMessage(f.message, msg, { skip: HIDE_TELEMETRIE }), btn("Speichern", () => saveModule(f.localName, msg), "primary", "fa-save"), fuerAlle(SECTION_LABELS[f.localName] ?? f.localName, moduleSetzen(f.localName, msg))));
   }
   return grid(...boxes);
 }
