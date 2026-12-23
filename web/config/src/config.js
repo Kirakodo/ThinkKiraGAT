@@ -13,6 +13,7 @@ import { renderMessage, el, group, fehlerText, deFehler, neueFelder, telemetrieA
 import { SECTION_LABELS } from "./labels.js";
 import { deviceBar, showMsg } from "./devicebar.js";
 import { einstellungenZeigen, enumText, werte, feldNamen, funkAbschnitte, dateiWaehlen } from "./einstellungen.js";
+import { mqttSeite, mqttWert, mqttAntwort } from "./mqtt.js";
 import { fuerAlleKnopf, einstellungen } from "./fueralle.js";
 import { kiraBefehl, geschrieben, seitenSchutz } from "./speichern.js";
 import { chipNummer, neuerSchluessel, ohneFremdeSchluessel, sicherheitSenden } from "./schluessel.js";
@@ -51,7 +52,7 @@ async function connect(kind) {
     // "host": Verbindung des ThinkKira-Programms mitbenutzen
     const transport = kind === "host" ? await window.ThinkKiraHost.transport() : kind === "serial" ? await TransportWebSerial.create(115200) : await TransportWebBluetooth.create();
     const device = new MeshDevice(transport);
-    Object.assign(state, { device, transport, transportKind: kind === "host" ? { serial: "USB", wlan: "WLAN", ble: "Bluetooth" }[window.ThinkKiraHost?.art] || "Programm" : kind === "serial" ? "USB" : "Bluetooth", config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now(), kira: null, nameEntwurf: null });
+    Object.assign(state, { device, transport, transportKind: kind === "host" ? { serial: "USB", wlan: "WLAN", ble: "Bluetooth" }[window.ThinkKiraHost?.art] || "Programm" : kind === "serial" ? "USB" : "Bluetooth", config: {}, moduleConfig: {}, channels: [], messages: [], unread: 0, metadata: null, lastFrame: Date.now(), kira: null, mq: null, mqFrage: 0, nameEntwurf: null });
     state.nodes.clear();
 
     let gelesen = false;
@@ -183,7 +184,11 @@ function kiraLine(t) {
   if (t.startsWith("k|info|") || t.startsWith("k|none")) return; // Kartenantworten (keine Karte am GAT562)
   if (t.startsWith("k|end|")) {
     state.kira = { ...kiraBuf, version: t.slice(6) };
+    if (kiraBuf.mqttmask !== undefined && !state.mq) kiraSend("mqtt"); // MQTT gibt es erst ab dieser Firmware
     kiraBuf = {};
+    renderSoon();
+  } else if (t.startsWith("mq|")) {
+    state.mq = mqttAntwort(t.split("|").slice(1));
     renderSoon();
   } else if (t.startsWith("k|ok|")) {
     toast("Gespeichert: " + (KIRA_NAMES[t.slice(5)] ?? t.slice(5)));
@@ -377,6 +382,7 @@ const PAGES = [
   { id: "cfg:bluetooth", title: "Bluetooth", ic: "fa-mobile-alt" },
   { id: "cfg:display", title: "Anzeige", ic: "fa-tv" },
   { id: "cfg:security", title: "Sicherheit", ic: "fa-lock" },
+  { id: "mqtt", title: "MQTT", ic: "fa-cloud", wenn: () => !!state.mq },
   { id: "modules", title: "Module", ic: "fa-puzzle-piece" },
   { id: "system", title: "System", ic: "fa-cog" },
 ];
@@ -440,6 +446,7 @@ function gruppen() {
         cfg("power", "Energie", "fa-battery-three-quarters", () => werte(ENERGIE[k?.profile], akku > 100 ? "lädt (USB)" : akku >= 0 ? `Akku ${akku} %` : "")),
         cfg("display", "Anzeige", "fa-tv", (d) => (d.flipScreen ? "Bild gedreht" : "Normal")),
         cfg("security", "Sicherheit", "fa-lock", (s) => (s.publicKey?.length ? "Schlüssel vorhanden" : "Kein Schlüssel")),
+        ...(state.mq ? [{ id: "mqtt", titel: "MQTT", ic: "fa-cloud", wert: mqttWert(state), suche: ["Server", "Broker", "Senden", "Holen", "Uhrzeit"] }] : []),
         { id: "modules", titel: "Module", ic: "fa-puzzle-piece", wert: module.length ? module.join(", ") : "Keins aktiv", suche: modulNamen(false) },
       ],
     },
@@ -839,6 +846,7 @@ function pageContent() {
   if (p === "messages") return pageMessages();
   if (p === "nodes") return pageNodes();
   if (p === "channels") return pageChannels();
+  if (p === "mqtt") return mqttSeite({ state, weg: "programm", btn, grid, toast, withEdit, kiraSend, kiraSpeichern });
   if (p === "info") return infoRow();
   if (p === "cfg:lora" && window.ThinkKiraHost) return configBox("lora"); // hat eigene Abschnitte
   if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)), p === "cfg:security" ? meshNummerBox() : null);
@@ -887,9 +895,9 @@ function render(hintergrund = false) {
   } else {
     kids.push(infoRow());
     const pick = el("select", { class: "form-select mb-3 d-md-none", "aria-label": "Bereich wählen", onchange: (e) => go(e.target.value) });
-    for (const pg of PAGES) pick.append(el("option", { value: pg.id, selected: state.page === pg.id ? "" : null }, pg.title + (pg.id === "messages" && state.unread ? ` (${state.unread} neu)` : "")));
+    for (const pg of PAGES.filter((x) => !x.wenn || x.wenn())) pick.append(el("option", { value: pg.id, selected: state.page === pg.id ? "" : null }, pg.title + (pg.id === "messages" && state.unread ? ` (${state.unread} neu)` : "")));
     const nav = el("ul", { class: "nav nav-pills flex-wrap gap-1 mb-3 d-none d-md-flex" });
-    for (const pg of PAGES)
+    for (const pg of PAGES.filter((x) => !x.wenn || x.wenn()))
       nav.append(
         el(
           "li",
