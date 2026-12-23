@@ -22,6 +22,10 @@
 #include <pb_encode.h>
 #include "KiraPower.h"
 #include "KiraSettings.h"
+#include "KiraMqtt.h"
+#if !MESHTASTIC_EXCLUDE_MQTT
+#include "mqtt/MQTT.h"
+#endif
 #include "MeshService.h"
 #include "NodeDB.h"
 #include "main.h"
@@ -38,6 +42,16 @@
 namespace ThinkKira
 {
 void findRequest(uint32_t sek); // KiraShell.cpp: Gerät suchen (piepen + blinken), 0 = aus
+
+// 0 aus oder nicht verbunden, 1 verbunden (WLAN), 2 läuft über Programm/App (MQTT Client Proxy)
+static unsigned mqttState()
+{
+#if !MESHTASTIC_EXCLUDE_MQTT
+    if (moduleConfig.mqtt.enabled && mqtt)
+        return moduleConfig.mqtt.proxy_to_client_enabled ? 2 : mqtt->isConnectedDirectly() ? 1 : 0;
+#endif
+    return 0;
+}
 
 class KiraCmdModule : public SinglePortModule
 {
@@ -64,6 +78,16 @@ class KiraCmdModule : public SinglePortModule
             reply(b);
         } else if (!strcmp(cmd, "hb"))
             reply("hb");
+        else if (!strcmp(cmd, "mqtt") || !strncmp(cmd, "mqtt|", 5)) {
+            // mqtt / mqtt|maske: Auswahl für MQTT (KiraMqtt.h) → mq|maske|verbunden (0 nein, 1 direkt per WLAN, 2 über Programm/App)
+            if (cmd[4] == '|') {
+                settings().mqttMask = (uint16_t)(atoi(cmd + 5) & MQTT_ALL);
+                saveSettings();
+            }
+            char b[24];
+            snprintf(b, sizeof(b), "mq|%u|%u", (unsigned)settings().mqttMask, mqttState());
+            reply(b);
+        }
         else if (!strcmp(cmd, "find") || !strncmp(cmd, "find|", 5)) { // Gerät suchen (Ortung im Programm) -> F|sekunden
             int sek = cmd[4] == '|' ? atoi(cmd + 5) : 30;
             if (sek < 0) sek = 0;

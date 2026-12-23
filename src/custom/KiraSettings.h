@@ -16,6 +16,7 @@ constexpr uint8_t SYNC_KIRA = 0x24;
 enum SosKey : uint8_t { SOS_KEY_OFF = 0, SOS_KEY_HASH = 1, SOS_KEY_STAR = 2, SOS_KEY_ZERO = 3 };
 
 struct Settings {
+    uint16_t mqttMask = 0x1ff; // MQTT: was gesendet und geholt wird (KiraMqtt.h), Vorgabe alles
     RadioMode radioMode = RADIO_KIRA; // Vorgabe: Kira-Funk
     uint8_t lang = 0;                 // 0 Deutsch, 1 Englisch
     uint8_t lightOff = 1;             // Anzeige aus nach: 0 15 s, 1 30 s, 2 1 min, 3 5 min, 4 nie
