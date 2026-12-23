@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.9.14
+# ThinkKiraGAT v0.9.15
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.14 (23.12.2026).** Neu: Knopf „Neue Mesh-Nummer“ (Sicherheit), Sicherungen kopieren den Schlüssel nicht mehr auf ein anderes Gerät. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
+> **Stand: v0.9.15 (23.12.2026).** Neu: Wetter lässt sich ohne GPS speichern (Ort eintragen) und im ThinkKira-Programm abrufen, neue Box „Fester Standort“ im Konfigurator. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
 
 ## Inhalt
 
@@ -18,7 +18,7 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **Routen:** bis 12 Routen mit je 40 Punkten (auf der Webseite geplant), Punkt für Punkt in Luftlinie, am Punkt automatisch weiter
 - **Track:** Weg aufzeichnen (alle 10 s, ab 10 m), bis 5 Tracks mit je 1535 Punkten im internen Speicher
 - **Karte:** eigene Position, Wegpunkte, Ziel und laufender Track zum Zoomen und Verschieben (keine Offline-Karte, kein Speicher-Chip)
-- **Wetter** (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene Position. Kommt per Funk von einem anderen Gerät oder über den Konfigurator
+- **Wetter** (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene Position. Kommt per Funk von einem anderen Gerät oder über den Konfigurator. Ohne GPS: dort einen Ort eintragen
 - **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte mit Alarm und „Hinführen“
 - **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
 - **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
@@ -68,7 +68,7 @@ Ein Programm für alle ThinkKira-Geräte: [ThinkKira](https://github.com/Kirakod
 Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth.
 
 - **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten
-- **Meshtastic-Unterbau:** Name, Kanäle, Funk, GPS, Energie, Module, Sicherung
+- **Meshtastic-Unterbau:** Name, Kanäle, Funk, GPS, fester Standort (ohne GPS), Energie, Module, Sicherung
 - **Mesh-Nummer:** Unter „Sicherheit“ gibt „Neue Mesh-Nummer“ dem Gerät eine eigene, neue Nummer, falls zwei Geräte dieselbe haben. Eine Sicherung überträgt den Schlüssel nur auf das Gerät zurück, von dem sie stammt.
 
 ## Karte & Wegpunkte
@@ -103,6 +103,7 @@ Kira-Oberfläche gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statu
 | 0.9.12 | Eingaben im Konfigurator bleiben gespeichert |
 | 0.9.13 | Konfigurator zeigt nur noch, was das GAT562 kann, Schalter für Geräte-Telemetrie |
 | 0.9.14 | Knopf „Neue Mesh-Nummer“ (Sicherheit), Sicherungen kopieren den Schlüssel nicht mehr auf ein anderes Gerät |
+| 0.9.15 | Wetter lässt sich ohne GPS speichern (Ort eintragen) und im ThinkKira-Programm abrufen, neue Box „Fester Standort“ im Konfigurator |
 
 ## Lizenz
 
