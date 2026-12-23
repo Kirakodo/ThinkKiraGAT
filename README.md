@@ -69,6 +69,7 @@ Alle Einstellungen im Browser ändern (Chrome/Edge), per USB oder Bluetooth.
 
 - **ThinkKira:** Funk, Sprache, Anzeige, Töne, LED, Energie, SOS, Wecker, Schnellantworten
 - **Meshtastic-Unterbau:** Name, Kanäle, Funk, GPS, Energie, Module, Sicherung
+- **Mesh-Nummer:** Unter „Sicherheit“ gibt „Neue Mesh-Nummer“ dem Gerät eine eigene, neue Nummer, falls zwei Geräte dieselbe haben. Eine Sicherung überträgt den Schlüssel nur auf das Gerät zurück, von dem sie stammt.
 
 ## Karte & Wegpunkte
 

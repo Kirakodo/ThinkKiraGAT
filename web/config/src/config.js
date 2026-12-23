@@ -15,6 +15,7 @@ import { deviceBar, showMsg } from "./devicebar.js";
 import { einstellungenZeigen, enumText, werte, feldNamen, funkAbschnitte, dateiWaehlen } from "./einstellungen.js";
 import { fuerAlleKnopf, einstellungen } from "./fueralle.js";
 import { kiraBefehl, geschrieben, seitenSchutz } from "./speichern.js";
+import { chipNummer, neuerSchluessel, ohneFremdeSchluessel, sicherheitSenden } from "./schluessel.js";
 
 const P = Protobuf;
 const STATUS_CONFIGURED = 7;
@@ -25,6 +26,7 @@ const state = {
   transport: null,
   status: "getrennt",
   myNodeNum: 0,
+  chip: "", // eindeutige Nummer des Chips, bleibt immer gleich
   metadata: null,
   config: {},
   moduleConfig: {},
@@ -68,7 +70,10 @@ async function connect(kind) {
       } else if (s === 6) setStatus("lese Einstellungen …");
     });
     device.events.onFromRadio.subscribe(() => (state.lastFrame = Date.now()));
-    device.events.onMyNodeInfo.subscribe((i) => (state.myNodeNum = i.myNodeNum));
+    device.events.onMyNodeInfo.subscribe((i) => {
+      state.myNodeNum = i.myNodeNum;
+      state.chip = chipNummer(i);
+    });
     device.events.onDeviceMetadataPacket.subscribe((m) => ((state.metadata = m.data), renderSoon()));
     device.events.onConfigPacket.subscribe((c) => {
       if (c.payloadVariant.case) state.config[c.payloadVariant.case] = c.payloadVariant.value;
@@ -138,11 +143,14 @@ window.addEventListener("pagehide", () => state.device && closeConnection(state.
 // Nach dem Speichern startet das Gerät neu (nach etwa 7 s). 25 s lang jede Sekunde nachfragen; kommt 4 s nichts mehr,
 // ist es ein Neustart: Verbindung sauber trennen. Im ThinkKira-Programm verbindet sich das Werkzeug von selbst wieder
 // und liest dabei die gespeicherten Werte vom Gerät.
-async function watchReboot(dev) {
+// still: das Gerät hat vielleicht schon eine neue Mesh-Nummer. Nichts mehr an die alte schicken (ginge sonst ins Funknetz),
+// nur den Neustart (nach 7 s) abwarten.
+async function watchReboot(dev, still) {
+  if (still) await new Promise((r) => setTimeout(r, 7000));
   const t0 = Date.now();
   while (Date.now() - t0 < 25000) {
     if (state.device !== dev) return;
-    if (dev.queue?.queue?.every((q) => q.sent)) kiraSend("hb");
+    if (!still && dev.queue?.queue?.every((q) => q.sent)) kiraSend("hb");
     await new Promise((r) => setTimeout(r, 1000));
     if (state.device === dev && Date.now() - state.lastFrame > 4000) {
       await closeConnection(dev, state.transport);
@@ -210,7 +218,9 @@ async function neuLesen(...bereiche) {
 const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt", nodeage: "Knoten ausblenden" };
 
 // ---------- Speichern ----------
-async function withEdit(fn) {
+// einzeln: ohne Bündelung (begin/commit). Nötig beim Schlüssel: Danach hat das Gerät sofort eine neue Mesh-Nummer,
+// ein „commit“ an die alte Nummer käme nicht mehr an.
+async function withEdit(fn, einzeln) {
   const d = state.device;
   if (!d) return toast("Bitte zuerst das Gerät verbinden.", true);
   if (root?.querySelector(".is-invalid")) return toast("Bitte zuerst die rot markierten Felder prüfen.", true);
@@ -231,15 +241,15 @@ async function withEdit(fn) {
         if (e instanceof Error) fehler ??= e;
         else if (e?.error && e.error !== 3) fehler ??= deFehler("Das Gerät hat die Einstellung abgelehnt.");
       });
-    quiet(d.beginEditSettings?.());
+    if (!einzeln) quiet(d.beginEditSettings?.());
     quiet(fn(d));
-    quiet(d.commitEditSettings());
+    if (!einzeln) quiet(d.commitEditSettings());
     if (!(await geschrieben(d))) throw deFehler("Das Gerät nimmt keine Daten an.");
     if (fehler) throw fehler;
     toast("Gespeichert. Das Gerät übernimmt die Einstellungen (startet ggf. neu).");
     state.dirty = false;
     ok = true;
-    watchReboot(d);
+    watchReboot(d, einzeln);
     if (b) b.replaceChildren(icon("fa-check"), "Gespeichert");
   } catch (e) {
     console.error(e);
@@ -256,12 +266,15 @@ async function withEdit(fn) {
 }
 // msg = Werte der gezeigten Seite. state.config kann inzwischen eine neue Antwort vom Gerät enthalten
 const zeigen = (wo, section, msg) => (msg ? (wo[section] = msg) : wo[section]);
-const saveConfig = (section, msg) => withEdit((d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: zeigen(state.config, section, msg) } })));
+const saveConfig = (section, msg) =>
+  section === "security"
+    ? withEdit((d) => sicherheitSenden(d, zeigen(state.config, section, msg)), true)
+    : withEdit((d) => d.setConfig(create(P.Config.ConfigSchema, { payloadVariant: { case: section, value: zeigen(state.config, section, msg) } })));
 const saveModule = (section, msg) => withEdit((d) => d.setModuleConfig(create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: section, value: zeigen(state.moduleConfig, section, msg) } })));
 
 // ---------- Sicherung ----------
 function backupObject() {
-  const out = { thinkkira: 1, device: "gat562", created: new Date().toISOString(), config: {}, moduleConfig: {}, channels: [], owner: null };
+  const out = { thinkkira: 1, device: "gat562", created: new Date().toISOString(), chip: state.chip, config: {}, moduleConfig: {}, channels: [], owner: null };
   for (const [k, v] of Object.entries(state.config)) out.config[k] = toJson(P.Config.ConfigSchema, create(P.Config.ConfigSchema, { payloadVariant: { case: k, value: v } }));
   for (const [k, v] of Object.entries(state.moduleConfig))
     out.moduleConfig[k] = toJson(P.ModuleConfig.ModuleConfigSchema, create(P.ModuleConfig.ModuleConfigSchema, { payloadVariant: { case: k, value: v } }));
@@ -283,15 +296,38 @@ async function restoreBackup(file) {
     return toast("Keine gültige Sicherung", true);
   }
   if (!data.config) return toast("Keine gültige Sicherung", true);
-  await withEdit((d) => {
+  const { config, fremd } = ohneFremdeSchluessel(data, state.chip);
+  const ok = await withEdit((d) => {
     const all = [];
-    for (const j of Object.values(data.config)) all.push(d.setConfig(fromJson(P.Config.ConfigSchema, j)));
+    for (const j of Object.values(config)) all.push(d.setConfig(fromJson(P.Config.ConfigSchema, j)));
     for (const j of Object.values(data.moduleConfig ?? {})) all.push(d.setModuleConfig(mitTelemetrie(fromJson(P.ModuleConfig.ModuleConfigSchema, j), data.telemetrieSenden ?? telemetrieAn(state.moduleConfig.telemetry))));
     for (const j of data.channels ?? []) all.push(d.setChannel(fromJson(P.Channel.ChannelSchema, j)));
     if (data.owner) all.push(d.setOwner(fromJson(P.Mesh.UserSchema, data.owner)));
     return Promise.all(all);
   });
+  if (ok && fremd) toast("Sicherung eingespielt. Die Mesh-Nummer dieses Geräts bleibt, damit nicht zwei Geräte dieselbe haben.");
 }
+
+// ---------- Mesh-Nummer ----------
+const meshNummer = () => (state.myNodeNum ? "!" + (state.myNodeNum >>> 0).toString(16).padStart(8, "0") : "–");
+async function neueMeshNummer() {
+  const alt = state.config.security;
+  if (!alt?.publicKey?.length) return toast("Das Gerät hat noch keinen Schlüssel. Bitte zuerst unter „Funk“ die Region wählen.", true);
+  if (!confirm("Diesem Gerät eine neue Mesh-Nummer geben? Das Gerät startet neu. Andere sehen es dann als neues Gerät, die alte Nummer kommt nicht zurück. Name, Kanäle und Einstellungen bleiben.")) return;
+  // Nur den privaten Schlüssel schicken: den öffentlichen und die Nummer rechnet das Gerät aus
+  const neu = clone(P.Config.Config_SecurityConfigSchema, alt);
+  neu.privateKey = neuerSchluessel();
+  neu.publicKey = new Uint8Array();
+  const ok = await withEdit((d) => sicherheitSenden(d, neu), true);
+  if (ok) toast("Neue Mesh-Nummer wird übernommen. Das Gerät startet neu.");
+}
+const meshNummerBox = () =>
+  group(
+    "Mesh-Nummer",
+    el("div", { class: "mb-2" }, "Jetzige Nummer: ", el("strong", {}, meshNummer())),
+    hint("Jedes Gerät braucht eine eigene Nummer. Haben zwei Geräte dieselbe, gib einem davon hier eine neue."),
+    btn("Neue Mesh-Nummer", neueMeshNummer, "outline-danger", "fa-random"),
+  );
 
 // ---------- Bausteine ----------
 const icon = (name) => el("i", { class: "fas " + name + " me-1" });
@@ -375,7 +411,7 @@ function gruppen() {
   const c = state.config;
   const k = state.kira;
   const wert = (section, fn) => (c[section] ? fn(c[section]) : "wird gelesen …");
-  const cfg = (section, titel, ic, fn) => ({ id: "cfg:" + section, titel, ic, wert: wert(section, fn), suche: feldNamen(configSchema(section), HIDE[section]) });
+  const cfg = (section, titel, ic, fn) => ({ id: "cfg:" + section, titel, ic, wert: wert(section, fn), suche: [...feldNamen(configSchema(section), HIDE[section]), ...(section === "security" ? ["Mesh-Nummer"] : [])] });
   const me = state.nodes.get(state.myNodeNum);
   const akku = me?.deviceMetrics?.batteryLevel;
   const andere = [...state.nodes.keys()].filter((n) => n !== state.myNodeNum).length; // ohne das eigene Gerät, wie auf der Seite „Knoten“
@@ -805,7 +841,7 @@ function pageContent() {
   if (p === "channels") return pageChannels();
   if (p === "info") return infoRow();
   if (p === "cfg:lora" && window.ThinkKiraHost) return configBox("lora"); // hat eigene Abschnitte
-  if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)));
+  if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)), p === "cfg:security" ? meshNummerBox() : null);
   if (p === "modules") return pageModules();
   if (p === "kira") return pageKira();
   if (p === "weather") return pageWeather();
