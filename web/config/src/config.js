@@ -660,7 +660,9 @@ function pageWeather() {
   const server = input(c.server, "https://adresse:8780");
   const token = input(c.token, "wn_…", "password");
   const ort = input(c.ort, "Potsdam oder 52.3906, 13.0645");
-  const out = el("pre", { class: "small bg-light border rounded p-2 mb-0", hidden: state.wxLine ? null : "" }, state.wxLine ?? "");
+  const out = el("pre", { class: "small bg-body-secondary border rounded p-2 mb-0", hidden: state.wxLine ? null : "" }, state.wxLine ?? "");
+  const leer = hint("Noch nichts gesendet.");
+  leer.hidden = !!state.wxLine;
   // Angaben prüfen und merken. Geht immer, auch ohne GPS-Position. zeit: Nach „Speichern“ gilt ein neues Server-Zertifikat
   const merken = (neu) => {
     const cfg = { server: server.value.trim().replace(/\/+$/, ""), token: token.value.trim(), ort: ort.value.trim() };
@@ -697,6 +699,7 @@ function pageWeather() {
       state.wxLine = t;
       out.textContent = t;
       out.hidden = false;
+      leer.hidden = true;
       await kiraSpeichern("wx|" + t);
     } catch (e) {
       toast("Wetter: " + fehlerText(e), true);
@@ -714,7 +717,7 @@ function pageWeather() {
       ortenKnopf(ort, toast),
       btn("Wetter holen und ans Gerät senden", fetchSend, "outline-primary", "fa-cloud-download-alt"),
     ),
-    group("Zuletzt gesendet", out, state.wxLine ? null : hint("Noch nichts gesendet.")),
+    group("Zuletzt gesendet", out, leer),
   );
 }
 
