@@ -1,4 +1,7 @@
 #include "AdminModule.h"
+#ifdef THINKKIRA_GAT
+#include "custom/KiraMqtt.h"
+#endif
 #include "Channels.h"
 #include "CryptoEngine.h"
 #include "DisplayFormatters.h"
@@ -628,6 +631,10 @@ bool AdminModule::handleReceivedProtobuf(const meshtastic_MeshPacket &mp, meshta
     }
     case meshtastic_AdminMessage_set_time_only_tag: {
         LOG_INFO("Client got set_time_only");
+#ifdef THINKKIRA_GAT
+        if (!ThinkKira::mqttHas(ThinkKira::MQTT_RX_TIME))
+            break; // Uhrzeit vom Programm abgeschaltet
+#endif
         struct timeval tv;
         tv.tv_sec = r->set_time_only;
         tv.tv_usec = 0;

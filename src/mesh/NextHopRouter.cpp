@@ -1,4 +1,7 @@
 #include "NextHopRouter.h"
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
+#include "custom/KiraMqtt.h"
+#endif
 #include "Default.h"
 #include "MeshTypes.h"
 #include "Throttle.h"
@@ -246,6 +249,10 @@ void NextHopRouter::sniffReceived(const meshtastic_MeshPacket *p, const meshtast
 /* Check if we should be rebroadcasting this packet if so, do so. */
 bool NextHopRouter::perhapsRebroadcast(const meshtastic_MeshPacket *p)
 {
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
+    if (!ThinkKira::mqttMayRelay(*p))
+        return false;
+#endif
 #if USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL
     // Never relay coordinate-bearing packets on the event ("everyone") channel.
     // Closes the reliable-retransmit-dupe path that runs before handleReceived().

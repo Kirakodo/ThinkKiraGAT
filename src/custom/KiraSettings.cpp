@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #ifdef THINKKIRA_GAT
 #include "KiraSettings.h"
+#include "KiraMqtt.h"
 #include "FSCommon.h"
 #include "SPILock.h"
 #include "configuration.h"
@@ -64,6 +65,11 @@ static void keepChars(char *dst, size_t n, const char *val, const char *allowed,
 
 bool setDesign(const char *line);
 
+uint16_t liveSeconds(int s)
+{
+    return (uint16_t)(s < 15 ? 15 : s > 3600 ? 3600 : s);
+}
+
 static bool parseLine(char *s)
 {
     char *eq = strchr(s, '=');
@@ -92,7 +98,15 @@ static bool parseLine(char *s)
     else if (!strcmp(key, "arrive")) {
         int a = atoi(val);
         current.arrive = (uint16_t)(a < 5 ? 5 : a > 500 ? 500 : a);
-    } else if (!strcmp(key, "nodeage")) {
+    } else if (!strcmp(key, "mqttmask"))
+        current.mqttMask = (uint16_t)(atoi(val) & MQTT_ALL);
+    else if (!strcmp(key, "liveevery"))
+        current.liveEvery = liveSeconds(atoi(val));
+    else if (!strcmp(key, "liveurl") && strlen(val) < sizeof(current.liveUrl))
+        strcpy(current.liveUrl, val);
+    else if (!strcmp(key, "livename") && strlen(val) < sizeof(current.liveName))
+        strcpy(current.liveName, val);
+    else if (!strcmp(key, "nodeage")) {
         int a = atoi(val);
         current.nodeAge = (uint16_t)(a < 0 ? 0 : a > 720 ? 720 : a);
     } else if (!strcmp(key, "mapfollow"))
@@ -162,9 +176,9 @@ void settingsText(char *out, size_t n)
     Settings &s = settings();
     snprintf(out, n,
              "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n"
-             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\narrive=%u\nnodeage=%u\n",
+             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\narrive=%u\nnodeage=%u\nmqttmask=%u\n",
              s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
-             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow, s.arrive, s.nodeAge);
+             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow, s.arrive, s.nodeAge, s.mqttMask);
 }
 
 bool setSetting(const char *key, const char *val)
@@ -226,6 +240,9 @@ bool saveSettings()
     char t[640];
     settingsText(t, sizeof(t));
     f.print(t);
+    // nicht in settingsText(): Die Webhook-Adresse gehört nicht in die Antwort auf „kget“
+    snprintf(t, sizeof(t), "liveevery=%u\nliveurl=%s\nlivename=%s\n", s.liveEvery, s.liveUrl, s.liveName);
+    f.print(t);
     f.flush();
     f.close();
     return true;
@@ -246,6 +263,11 @@ uint32_t lightOffMs()
 {
     static const uint32_t ms[] = {15000, 30000, 60000, 300000, 0};
     return ms[settings().lightOff % 5];
+}
+
+uint16_t mqttMask()
+{
+    return settings().mqttMask;
 }
 
 const char *radioModeName(RadioMode m)

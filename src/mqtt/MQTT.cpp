@@ -10,6 +10,9 @@
 #include "mesh/CryptoEngine.h"
 #include "mesh/Router.h"
 #include "mesh/generated/meshtastic/mqtt.pb.h"
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
+#include "custom/KiraMqtt.h"
+#endif
 #include "mesh/generated/meshtastic/telemetry.pb.h"
 #include "modules/RoutingModule.h"
 #if defined(ARCH_ESP32)
@@ -188,6 +191,21 @@ inline void onReceiveProto(char *topic, byte *payload, size_t length)
         }
 #endif
     }
+
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
+    // ThinkKira: kinds of data that are switched off end here, before the duplicate history sees them. Otherwise the same
+    // packet arriving by radio a moment later would be dropped as a duplicate.
+    if (!ThinkKira::mqttTakesAll()) {
+        UniquePacketPoolPacket plain = packetPool.allocUniqueCopy(*p);
+        if (!plain)
+            return;
+        perhapsDecode(plain.get());
+        if (!ThinkKira::mqttMayReceive(*plain)) {
+            LOG_DEBUG("Ignore MQTT packet, switched off in ThinkKira");
+            return;
+        }
+    }
+#endif
 
     // PKI messages get accepted even if we can't decrypt
     if (router && p->which_payload_variant == meshtastic_MeshPacket_encrypted_tag && strcmp(e.channel_id, "PKI") == 0) {
@@ -745,6 +763,12 @@ void MQTT::onSend(const meshtastic_MeshPacket &mp_encrypted, const meshtastic_Me
 {
     if (mp_encrypted.via_mqtt)
         return; // Don't send messages that came from MQTT back into MQTT
+#if defined(THINKKIRA) || defined(THINKKIRA_GAT)
+    if (!ThinkKira::mqttMaySend(mp_decoded, isFromUs(&mp_decoded))) {
+        LOG_DEBUG("MQTT onSend - switched off in ThinkKira");
+        return;
+    }
+#endif
 #if USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL
     if (isBlockedEventCoordinatePacket(&mp_decoded)) {
         LOG_DEBUG("MQTT onSend - Suppress coordinate packet on event channel");

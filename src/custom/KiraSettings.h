@@ -16,6 +16,7 @@ constexpr uint8_t SYNC_KIRA = 0x24;
 enum SosKey : uint8_t { SOS_KEY_OFF = 0, SOS_KEY_HASH = 1, SOS_KEY_STAR = 2, SOS_KEY_ZERO = 3 };
 
 struct Settings {
+    uint16_t mqttMask = 0x1ff; // MQTT: was gesendet und geholt wird (KiraMqtt.h), Vorgabe alles
     RadioMode radioMode = RADIO_KIRA; // Vorgabe: Kira-Funk
     uint8_t lang = 0;                 // 0 Deutsch, 1 Englisch
     uint8_t lightOff = 1;             // Anzeige aus nach: 0 15 s, 1 30 s, 2 1 min, 3 5 min, 4 nie
@@ -35,12 +36,17 @@ struct Settings {
     uint16_t nodeAge = 24; // Knoten ausblenden/löschen, wenn so viele Stunden nicht gehört (0 = nie)
     uint16_t arrive = 20;  // Ankunft am Ziel/Routenpunkt in m (5–500)
     uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie
+    // Live-Standort: Das GAT merkt sich die Angaben, senden übernimmt das verbundene Programm oder die App
+    uint8_t liveOn = 0; // wie am M5: nach jedem Start aus
+    uint16_t liveEvery = 60;
+    char liveUrl[160] = "", liveName[40] = "";
     char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis
     char bar[6] = "pik";    // i Akku-Symbol, p Akku %, m Nachrichten, k Knoten
 };
 
 Settings &settings(); // lädt beim ersten Aufruf
 bool saveSettings();
+uint16_t liveSeconds(int s); // Abstand begrenzen (15 s bis 1 h)
 void settingsText(char *out, size_t n);           // alle Einstellungen als "schluessel=wert"-Zeilen
 bool setSetting(const char *key, const char *val);
 bool setDesign(const char *line); // "D|reihenfolge|seiten|start|leiste|antwort;antwort;…"
