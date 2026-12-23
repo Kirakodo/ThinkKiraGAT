@@ -43,7 +43,7 @@ function tk_latest_tag($dir)
 }
 
 // Wetter für den Konfigurator (Seite „Wetter“): fragt den eigenen WeatherNow-Server (format=kira) und gibt nur die
-// Kurzzeile „W1|…“ zurück. POST JSON {server, token, lat, lon}. Der Server hat ein eigenes Zertifikat (keine Prüfung).
+// Kurzzeile „W1|…“ zurück. POST JSON {server, token, lat, lon} oder {server, token, ort}. Der Server hat ein eigenes Zertifikat (keine Prüfung).
 if (isset($_GET['weather'])) {
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: no-store');
@@ -52,12 +52,14 @@ if (isset($_GET['weather'])) {
     $token = (string) ($in['token'] ?? '');
     $lat = (float) ($in['lat'] ?? 0);
     $lon = (float) ($in['lon'] ?? 0);
+    $ort = trim((string) ($in['ort'] ?? ''));
+    $ort = strlen($ort) > 120 ? '' : $ort;
     if (!preg_match('#^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$#', $server) || !preg_match('/^[A-Za-z0-9_\-]{8,100}$/', $token)
-        || abs($lat) > 90 || abs($lon) > 180 || ($lat == 0 && $lon == 0)) {
+        || abs($lat) > 90 || abs($lon) > 180 || ($lat == 0 && $lon == 0 && $ort === '')) {
         http_response_code(400);
-        exit('Server-Adresse, Token oder Position fehlt');
+        exit('Server-Adresse, Token oder Ort fehlt');
     }
-    $ch = curl_init($server . '/api/v1/weather?format=kira&lat=' . round($lat, 4) . '&lon=' . round($lon, 4));
+    $ch = curl_init($server . '/api/v1/weather?format=kira&' . ($ort !== '' ? 'ort=' . rawurlencode($ort) : 'lat=' . round($lat, 4) . '&lon=' . round($lon, 4)));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => false,
@@ -77,6 +79,10 @@ if (isset($_GET['weather'])) {
     if ($status === 401 || $status === 429) {
         http_response_code(403);
         exit($status === 401 ? 'API-Token falsch' : 'Zu viele Fehlversuche, später nochmal');
+    }
+    if ($status === 404 && $ort !== '') {
+        http_response_code(404);
+        exit('Ort nicht gefunden');
     }
     if ($status !== 200 || strncmp($data, 'W1|', 3) !== 0) {
         http_response_code(502);

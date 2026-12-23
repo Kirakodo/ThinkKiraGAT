@@ -17,6 +17,7 @@ import { mqttSeite, mqttWert, mqttAntwort } from "./mqtt.js";
 import { fuerAlleKnopf, einstellungen } from "./fueralle.js";
 import { kiraBefehl, geschrieben, seitenSchutz } from "./speichern.js";
 import { chipNummer, neuerSchluessel, ohneFremdeSchluessel, sicherheitSenden } from "./schluessel.js";
+import { festerStandortBox, koordinaten, ortenKnopf } from "./standort.js";
 
 const P = Protobuf;
 const STATUS_CONFIGURED = 7;
@@ -349,7 +350,7 @@ const hex = (n) => "!" + (n >>> 0).toString(16).padStart(8, "0");
 // Was es beim GAT562 nicht gibt oder fest ist: ausblenden
 const HIDE = {
   device: ["buttonGpio", "buzzerGpio", "doubleTapAsButtonPress", "disableTripleClick", "ledHeartbeatDisabled"],
-  position: ["rxGpio", "txGpio", "gpsEnGpio"],
+  position: ["fixedPosition", "rxGpio", "txGpio", "gpsEnGpio"],
   // Schlafzeiten und Stromsparmodus wirken nur auf ESP32, das GAT562 spart über das Energieprofil (Seite ThinkKira)
   power: ["adcMultiplierOverride", "deviceBatteryInaAddress", "powermonEnables", "isPowerSaving", "waitBluetoothSecs", "sdsSecs", "lsSecs", "minWakeSecs"],
   // eigene Oberfläche: nur „Bild drehen“ wirkt, der Rest steht auf der Seite ThinkKira und im Designer
@@ -361,7 +362,7 @@ const MODULE = ["telemetry"];
 const HIDE_TELEMETRIE = ["environmentUpdateInterval", "environmentMeasurementEnabled", "environmentScreenEnabled", "environmentDisplayFahrenheit", "airQualityEnabled", "airQualityInterval", "airQualityScreenEnabled", "powerMeasurementEnabled", "powerUpdateInterval", "powerScreenEnabled", "healthMeasurementEnabled", "healthUpdateInterval", "healthScreenEnabled"];
 const HINTS = {
   lora: "Für Deutschland: Region EU_868. Sendeleistung höchstens 22 dBm am Chip, die Endstufe macht daraus bis 30 dBm (1 W). Nie ohne Antenne senden.",
-  position: "GPS: Quectel L76K im Gerät. Feste Position nur, wenn GPS aus ist.",
+  position: "GPS: Quectel L76K im Gerät.",
   power: "Akku 2500 mAh. Das Energieprofil stellst du auf der Seite „ThinkKira“ ein.",
   display: "Einstellungen für das 1,3\"-OLED. Wie es aussieht, zeigt der Designer.",
   bluetooth: "Bluetooth braucht das Handy (Meshtastic-App) und dieser Konfigurator ohne Kabel. PIN-Modus „fester PIN“ = immer gleicher PIN.",
@@ -417,7 +418,7 @@ function gruppen() {
   const c = state.config;
   const k = state.kira;
   const wert = (section, fn) => (c[section] ? fn(c[section]) : "wird gelesen …");
-  const cfg = (section, titel, ic, fn) => ({ id: "cfg:" + section, titel, ic, wert: wert(section, fn), suche: [...feldNamen(configSchema(section), HIDE[section]), ...(section === "security" ? ["Mesh-Nummer"] : [])] });
+  const cfg = (section, titel, ic, fn) => ({ id: "cfg:" + section, titel, ic, wert: wert(section, fn), suche: [...feldNamen(configSchema(section), HIDE[section]), ...({ security: ["Mesh-Nummer"], position: ["Fester Standort"] }[section] ?? [])] });
   const me = state.nodes.get(state.myNodeNum);
   const akku = me?.deviceMetrics?.batteryLevel;
   const andere = [...state.nodes.keys()].filter((n) => n !== state.myNodeNum).length; // ohne das eigene Gerät, wie auf der Seite „Knoten“
@@ -455,7 +456,7 @@ function gruppen() {
       zeilen: [
         { id: "messages", titel: "Nachrichten", ic: "fa-envelope", neu: state.unread, wert: state.unread ? `${state.unread} neu` : "Keine neuen" },
         { id: "nodes", titel: "Knoten", ic: "fa-users", wert: andere ? `${andere} ${andere === 1 ? "anderer" : "andere"}` : "Noch keine anderen" },
-        { id: "weather", titel: "Wetter", ic: "fa-cloud-sun-rain", wert: wxCfg().server ? "WeatherNow eingetragen" : "Noch nicht eingerichtet", suche: ["WeatherNow", "API-Token"] },
+        { id: "weather", titel: "Wetter", ic: "fa-cloud-sun-rain", wert: wxCfg().server ? "WeatherNow eingetragen" : "Noch nicht eingerichtet", suche: ["WeatherNow", "API-Token", "Ort"] },
       ],
     },
     {
@@ -639,7 +640,8 @@ function pageKira() {
 }
 
 // ---------- Wetter (WeatherNow-Server, format=kira) ----------
-// Holt das Wetter für die Position des Geräts über firmware.php (der Server hat ein eigenes Zertifikat) und schickt die
+// Holt das Wetter für die Position des Geräts über firmware.php (der Server hat ein eigenes Zertifikat; im ThinkKira-Programm
+// beantwortet quelle.js diese Adresse). Hat das Gerät keine Position, gilt der eingetragene Ort. Schickt die
 // Kurzzeile per „wx|W1|…“ ans Gerät. Unterwegs kann das Wetter auch per Funk kommen (Port 288).
 const WX_KEY = "thinkkira-gat-weather";
 const wxCfg = () => {
@@ -664,28 +666,48 @@ function pageWeather() {
   const input = (v, ph, type = "text") => el("input", { class: "form-control form-control-sm", type, value: v ?? "", placeholder: ph, autocomplete: "off" });
   const server = input(c.server, "https://adresse:8780");
   const token = input(c.token, "wn_…", "password");
-  const out = el("pre", { class: "small bg-light border rounded p-2 mb-0", hidden: !state.wxLine }, state.wxLine ?? "");
-  const fetchSend = async () => {
-    const cfg = { server: server.value.trim().replace(/\/+$/, ""), token: token.value.trim() };
-    if (!/^https?:\/\//.test(cfg.server) || !cfg.token) return toast("Bitte Server-Adresse (mit https://) und API-Token eintragen.", true);
+  const ort = input(c.ort, "Potsdam oder 52.3906, 13.0645");
+  const out = el("pre", { class: "small bg-body-secondary border rounded p-2 mb-0", hidden: state.wxLine ? null : "" }, state.wxLine ?? "");
+  const leer = hint("Noch nichts gesendet.");
+  leer.hidden = !!state.wxLine;
+  // Angaben prüfen und merken. Geht immer, auch ohne GPS-Position. zeit: Nach „Speichern“ gilt ein neues Server-Zertifikat
+  const merken = (neu) => {
+    const cfg = { server: server.value.trim().replace(/\/+$/, ""), token: token.value.trim(), ort: ort.value.trim() };
+    if (!/^https?:\/\/[^\s/]+$/.test(cfg.server)) return toast("Bitte die Server-Adresse eintragen, zum Beispiel https://adresse:8780.", true);
+    if (!/^[\w-]{8,100}$/.test(cfg.token)) return toast("Bitte den API-Token eintragen (beginnt mit wn_).", true);
+    const alt = wxCfg();
+    cfg.zeit = neu || !alt.zeit || alt.server !== cfg.server ? Date.now() : alt.zeit;
     localStorage.setItem(WX_KEY, JSON.stringify(cfg));
+    renderSoon();
+    return cfg;
+  };
+  const fetchSend = async () => {
+    const cfg = merken(false);
+    if (!cfg) return;
     if (!state.device) return toast("Bitte zuerst das Gerät verbinden.", true);
     let pos = await devicePos();
-    if (pos === undefined) {
+    if (!pos) {
       const p = state.nodes.get(state.myNodeNum)?.position;
-      pos = p?.latitudeI ? { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7 } : null;
+      if (p?.latitudeI || p?.longitudeI) pos = { lat: p.latitudeI / 1e7, lon: p.longitudeI / 1e7 };
     }
-    if (!pos) return toast("Das Gerät hat noch keine GPS-Position. Kurz nach draußen und es erneut versuchen.", true);
-    const url = new URL(import.meta.url);
-    url.search = "?weather=1";
+    pos ??= koordinaten(cfg.ort) ?? (cfg.ort ? { ort: cfg.ort } : null);
+    if (!pos) {
+      ort.focus();
+      return toast("Gespeichert. Das Gerät hat noch keine Position: Bitte unter „Ort“ eintragen, für welchen Ort das Wetter geholt werden soll.", true);
+    }
     try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...cfg, ...pos }) });
+      // Im ThinkKira-Programm ist import.meta.url eine blob-Adresse, dort steht die Quelle am Element
+      const url = new URL(root?.dataset.firmware || import.meta.url, location.href);
+      url.search = "?weather=1";
+      const { server, token, zeit } = cfg;
+      const r = await fetch(url.href, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ server, token, zeit, ...pos }) });
       const t = (await r.text()).trim();
       if (!r.ok || !t.startsWith("W1|")) return toast("Wetter: " + (t || "HTTP " + r.status), true);
       state.wxLine = t;
       out.textContent = t;
       out.hidden = false;
-      await kiraSend("wx|" + t);
+      leer.hidden = true;
+      await kiraSpeichern("wx|" + t);
     } catch (e) {
       toast("Wetter: " + fehlerText(e), true);
     }
@@ -693,13 +715,16 @@ function pageWeather() {
   return grid(
     group(
       "WeatherNow",
-      hint("Holt das Wetter für die GPS-Position des Geräts von deinem WeatherNow-Server und zeigt es am Gerät auf der Seite „Wetter“."),
+      hint("Holt das Wetter von deinem WeatherNow-Server und zeigt es am Gerät auf der Seite „Wetter“. Es gilt die Position des Geräts. Hat es keine, gilt der Ort, den du hier einträgst."),
       el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "Server-Adresse"), server),
       el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "API-Token"), token),
-      hint("Token in der AMP-Konsole des WeatherNow-Servers anlegen: apitoken neu thinkkira. Adresse und Token bleiben nur in diesem Browser."),
-      btn("Wetter holen und ans Gerät senden", fetchSend, "primary", "fa-cloud-download-alt"),
+      hint("Token in der AMP-Konsole des WeatherNow-Servers anlegen: apitoken neu thinkkira. Adresse, Token und Ort bleiben nur auf diesem PC oder Handy."),
+      el("div", { class: "mb-2" }, el("label", { class: "form-label small mb-0" }, "Ort, wenn das Gerät keine Position hat"), ort),
+      btn("Speichern", () => merken(true) && toast("Gespeichert."), "primary", "fa-save"),
+      ortenKnopf(ort, toast),
+      btn("Wetter holen und ans Gerät senden", fetchSend, "outline-primary", "fa-cloud-download-alt"),
     ),
-    group("Zuletzt gesendet", out, state.wxLine ? null : hint("Noch nichts gesendet.")),
+    group("Zuletzt gesendet", out, leer),
   );
 }
 
@@ -849,7 +874,7 @@ function pageContent() {
   if (p === "mqtt") return mqttSeite({ state, weg: "programm", btn, grid, toast, withEdit, kiraSend, kiraSpeichern });
   if (p === "info") return infoRow();
   if (p === "cfg:lora" && window.ThinkKiraHost) return configBox("lora"); // hat eigene Abschnitte
-  if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)), p === "cfg:security" ? meshNummerBox() : null);
+  if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)), p === "cfg:security" ? meshNummerBox() : p === "cfg:position" ? festerStandortBox({ state, toast, renderSoon }) : null);
   if (p === "modules") return pageModules();
   if (p === "kira") return pageKira();
   if (p === "weather") return pageWeather();
