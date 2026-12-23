@@ -869,7 +869,7 @@ function pageNodes() {
 function liveBox() {
   const z = window.ThinkKiraHost?.appZeilen?.().find((x) => x.id === "app:live");
   if (!z) return null;
-  return group(z.titel, z.kasten ? z.kasten({ sagen: toast, danach: render }) : btn("Live-Standort einstellen", "fa-tower-broadcast", z.aktion));
+  return group(z.titel, z.kasten ? z.kasten({ sagen: toast, danach: render }) : btn("Live-Standort einstellen", z.aktion, "primary", "fa-tower-broadcast"));
 }
 
 function pageContent() {
