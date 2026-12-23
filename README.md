@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.9.15
+# ThinkKiraGAT v0.9.16
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.15 (23.12.2026).** Neu: Wetter lässt sich ohne GPS speichern (Ort eintragen) und im ThinkKira-Programm abrufen, neue Box „Fester Standort“ im Konfigurator. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
+> **Stand: v0.9.16 (23.12.2026).** Neu: MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
 
 ## Inhalt
 
@@ -104,6 +104,7 @@ Kira-Oberfläche gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statu
 | 0.9.12 | Eingaben im Konfigurator bleiben gespeichert |
 | 0.9.13 | Konfigurator zeigt nur noch, was das GAT562 kann, Schalter für Geräte-Telemetrie |
 | 0.9.14 | Knopf „Neue Mesh-Nummer“ (Sicherheit), Sicherungen kopieren den Schlüssel nicht mehr auf ein anderes Gerät |
+| 0.9.16 | MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar |
 | 0.9.15 | Wetter lässt sich ohne GPS speichern (Ort eintragen) und im ThinkKira-Programm abrufen, neue Box „Fester Standort“ im Konfigurator |
 
 ## Lizenz
