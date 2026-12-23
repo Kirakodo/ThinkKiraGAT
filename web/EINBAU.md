@@ -34,6 +34,7 @@ Braucht PHP mit cURL und ausgehendem HTTPS zu github.com.
 <script type="module" src="/_scripts/php/keylink/thinkkiragat/firmware.php?asset=thinkkira-gat-config.js"></script>
 ```
 
+- Seite „Wetter“ mit Ortsname (statt GPS) braucht `firmware.php` ab 0.9.15.
 - Alle Einstellungen per USB (Web Serial) oder Bluetooth (Web Bluetooth), nur Chrome/Edge, nur HTTPS. Kein WLAN.
 - Bereiche: Gerät, Nachrichten, Knoten, Kanäle, Funk, GPS, Energie, Bluetooth, Anzeige, Sicherheit, Module,
   Schnellantworten, System (Sicherung, Neustart, Werkszustand).
