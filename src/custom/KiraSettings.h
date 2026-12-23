@@ -37,7 +37,7 @@ struct Settings {
     uint16_t arrive = 20;  // Ankunft am Ziel/Routenpunkt in m (5–500)
     uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie
     // Live-Standort: Das GAT merkt sich die Angaben, senden übernimmt das verbundene Programm oder die App
-    uint8_t liveOn = 0; // wie am M5: nach jedem Start aus
+    uint8_t liveOn = 0; // bleibt nach einem Neustart an
     uint16_t liveEvery = 60;
     char liveUrl[160] = "", liveName[40] = "";
     char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis

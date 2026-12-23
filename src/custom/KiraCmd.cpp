@@ -401,6 +401,7 @@ class KiraCmdModule : public SinglePortModule
 
   private:
     // live|an|sekunden|name|url speichert, live|pos holt die nächste fällige Meldung. Immer: lv|an|sek||name|url (wie M5).
+    // Ohne Position hat LP nur beim ersten Mal nach dem Einschalten ein |1 am Ende: Das Programm meldet das Gerät dann ohne Position.
     // LP|lat|lon|fix|sats|zeit|akku gibt es je Abstand nur einmal, damit PC und Handy zusammen nicht doppelt senden.
     void liveCommand(char *cmd)
     {
@@ -417,6 +418,7 @@ class KiraCmdModule : public SinglePortModule
                 strcpy(s.liveUrl, url + 1);
                 saveSettings();
                 liveLast = 0;
+                liveHello = false;
             } else
                 reply("err|Live-Standort: Angaben ungültig");
         }
@@ -425,15 +427,19 @@ class KiraCmdModule : public SinglePortModule
         reply(b);
         if (!pos || !s.liveOn || !s.liveUrl[0] || (liveLast && Throttle::isWithinTimespanMs(liveLast, s.liveEvery * 1000UL - 1500)))
             return;
-        if (localPosition.latitude_i || localPosition.longitude_i)
+        const bool ort = localPosition.latitude_i || localPosition.longitude_i, hello = !ort && !liveHello;
+        if (ort)
             liveLast = millis() | 1; // 0 = sofort fällig
-        snprintf(b, sizeof(b), "LP|%ld|%ld|%d|%u|%lu|%d", (long)localPosition.latitude_i, (long)localPosition.longitude_i,
+        else
+            liveHello = true;
+        snprintf(b, sizeof(b), "LP|%ld|%ld|%d|%u|%lu|%d%s", (long)localPosition.latitude_i, (long)localPosition.longitude_i,
                  gpsStatus && gpsStatus->getHasLock() ? 1 : 0, gpsStatus ? (unsigned)gpsStatus->getNumSatellites() : 0u,
                  (unsigned long)localPosition.time,
-                 powerStatus && powerStatus->getHasBattery() ? (int)powerStatus->getBatteryChargePercent() : -1);
+                 powerStatus && powerStatus->getHasBattery() ? (int)powerStatus->getBatteryChargePercent() : -1, hello ? "|1" : "");
         reply(b);
     }
-    uint32_t liveLast = 0; // letzte ausgegebene Meldung
+    uint32_t liveLast = 0;  // letzte ausgegebene Meldung
+    bool liveHello = false; // seit dem Einschalten schon einmal ohne Position gemeldet
     void sendAll()
     {
         char t[640], line[240];

@@ -100,6 +100,8 @@ static bool parseLine(char *s)
         current.arrive = (uint16_t)(a < 5 ? 5 : a > 500 ? 500 : a);
     } else if (!strcmp(key, "mqttmask"))
         current.mqttMask = (uint16_t)(atoi(val) & MQTT_ALL);
+    else if (!strcmp(key, "liveon"))
+        current.liveOn = atoi(val) != 0;
     else if (!strcmp(key, "liveevery"))
         current.liveEvery = liveSeconds(atoi(val));
     else if (!strcmp(key, "liveurl") && strlen(val) < sizeof(current.liveUrl))
@@ -241,7 +243,7 @@ bool saveSettings()
     settingsText(t, sizeof(t));
     f.print(t);
     // nicht in settingsText(): Die Webhook-Adresse gehört nicht in die Antwort auf „kget“
-    snprintf(t, sizeof(t), "liveevery=%u\nliveurl=%s\nlivename=%s\n", s.liveEvery, s.liveUrl, s.liveName);
+    snprintf(t, sizeof(t), "liveon=%u\nliveevery=%u\nliveurl=%s\nlivename=%s\n", s.liveOn, s.liveEvery, s.liveUrl, s.liveName);
     f.print(t);
     f.flush();
     f.close();
