@@ -43,7 +43,43 @@ function tk_latest_tag($dir)
 }
 
 // Wetter für den Konfigurator (Seite „Wetter“): fragt den eigenen WeatherNow-Server (format=kira) und gibt nur die
-// Kurzzeile „W1|…“ zurück. POST JSON {server, token, lat, lon} oder {server, token, ort}. Der Server hat ein eigenes Zertifikat (keine Prüfung).
+// Kurzzeile „W1|…“ zurück. POST JSON {server, token, lat, lon} oder {server, token, ort}.
+// 15.12.2026 Schutz gegen Missbrauch als Sprungbrett (SSRF): nur https, der Name muss ausschließlich auf öffentliche Adressen
+// zeigen (keine privaten, lokalen oder reservierten, auch nicht IPv4 in IPv6), die geprüfte IP wird per CURLOPT_RESOLVE
+// festgehalten (kein Umschwenken zwischen Prüfung und Abruf), keine Weiterleitungen.
+// GRENZE: Der WeatherNow-Server hat ein selbst erstelltes Zertifikat, deshalb bleibt die Zertifikatsprüfung aus.
+// Wer die Verbindung zwischen Strato und dem Wetter-Server mitlesen/umleiten kann, könnte Token und Antwort sehen.
+if (!function_exists('tk_wetter_ips')) {
+    /** Öffentliche IPs des Hosts oder null, sobald eine Adresse privat, lokal oder reserviert ist (oder keine da ist). */
+    function tk_wetter_ips(string $host): ?array
+    {
+        $ips = [];
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            $ips[] = $host;
+        } else {
+            foreach ((array) @dns_get_record($host, DNS_A | DNS_AAAA) as $r) {
+                if (!empty($r['ip'])) $ips[] = $r['ip'];
+                if (!empty($r['ipv6'])) $ips[] = $r['ipv6'];
+            }
+            if (!$ips) $ips = (array) @gethostbynamel($host);
+        }
+        $flags = FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE | (defined('FILTER_FLAG_GLOBAL_RANGE') ? FILTER_FLAG_GLOBAL_RANGE : 0);
+        $ok = [];
+        foreach (array_unique($ips) as $ip) {
+            $bin = @inet_pton($ip);
+            if ($bin === false) return null;
+            // IPv4 in IPv6 (::ffff:a.b.c.d und ::a.b.c.d) als IPv4 prüfen
+            if (strlen($bin) === 16 && strncmp($bin, str_repeat("\0", 10), 10) === 0 && in_array(substr($bin, 10, 2), ["\xff\xff", "\0\0"], true))
+                $ip4 = inet_ntop(substr($bin, 12));
+            else
+                $ip4 = null;
+            if (!filter_var($ip, FILTER_VALIDATE_IP, $flags) || ($ip4 !== null && !filter_var($ip4, FILTER_VALIDATE_IP, $flags)))
+                return null;
+            $ok[] = $ip;
+        }
+        return $ok ?: null;
+    }
+}
 if (isset($_GET['weather'])) {
     header('Content-Type: text/plain; charset=utf-8');
     header('Cache-Control: no-store');
@@ -54,17 +90,27 @@ if (isset($_GET['weather'])) {
     $lon = (float) ($in['lon'] ?? 0);
     $ort = trim((string) ($in['ort'] ?? ''));
     $ort = strlen($ort) > 120 ? '' : $ort;
-    if (!preg_match('#^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$#', $server) || !preg_match('/^[A-Za-z0-9_\-]{8,100}$/', $token)
+    if (!preg_match('#^https://[A-Za-z0-9.\-]+(:\d{1,5})?$#', $server) || !preg_match('/^[A-Za-z0-9_\-]{8,100}$/', $token)
         || abs($lat) > 90 || abs($lon) > 180 || ($lat == 0 && $lon == 0 && $ort === '')) {
         http_response_code(400);
-        exit('Server-Adresse, Token oder Ort fehlt');
+        exit('Server-Adresse (nur https://), Token oder Ort fehlt');
     }
+    $host = strtolower((string) parse_url($server, PHP_URL_HOST));
+    $port = (int) (parse_url($server, PHP_URL_PORT) ?: 443);
+    $ips = ($host !== '' && $port >= 1 && $port <= 65535) ? tk_wetter_ips($host) : null;
+    if (!$ips) {
+        http_response_code(400);
+        exit('Server-Adresse nicht erlaubt (nur öffentliche Adressen)');
+    }
+    $fest = strpos($ips[0], ':') !== false ? '[' . $ips[0] . ']' : $ips[0];
     $ch = curl_init($server . '/api/v1/weather?format=kira&' . ($ort !== '' ? 'ort=' . rawurlencode($ort) : 'lat=' . round($lat, 4) . '&lon=' . round($lon, 4)));
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_RESOLVE => [$host . ':' . $port . ':' . $fest],   // genau die geprüfte IP nutzen
+        CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
         CURLOPT_TIMEOUT => 30,
-        CURLOPT_SSL_VERIFYPEER => false,
+        CURLOPT_SSL_VERIFYPEER => false,   // selbst erstelltes Zertifikat (siehe GRENZE oben)
         CURLOPT_SSL_VERIFYHOST => 0,
         CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $token],
         CURLOPT_USERAGENT => 'ThinkKira-GAT',
