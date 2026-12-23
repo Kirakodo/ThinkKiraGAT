@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.9.17
+# ThinkKiraGAT v0.9.18
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.17 (23.12.2026).** Neu: Live-Standort wird im Gerät gespeichert und gilt für PC und Handy. MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
+> **Stand: v0.9.18 (24.12.2026).** Neu: Die Geräte-Info im Konfigurator zeigt die ThinkKira-Version statt der Meshtastic-Nummer. Live-Standort wird im Gerät gespeichert und gilt für PC und Handy. MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
 
 ## Inhalt
 
@@ -105,6 +105,7 @@ Kira-Oberfläche gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statu
 | 0.9.12 | Eingaben im Konfigurator bleiben gespeichert |
 | 0.9.13 | Konfigurator zeigt nur noch, was das GAT562 kann, Schalter für Geräte-Telemetrie |
 | 0.9.14 | Knopf „Neue Mesh-Nummer“ (Sicherheit), Sicherungen kopieren den Schlüssel nicht mehr auf ein anderes Gerät |
+| 0.9.18 | Behoben: Die Geräte-Info im Konfigurator zeigt die ThinkKira-Version statt der Meshtastic-Nummer, der Loader beim Auslesen ebenso |
 | 0.9.17 | Behoben: Die Seite GPS lässt sich auch mit einem ThinkKira-Programm vor 0.1.72 wieder öffnen |
 | 0.9.16 | Live-Standort: Adresse, Name und Abstand im Gerät gespeichert (Gerät → GPS), gilt für PC und Handy, kein doppeltes Senden. MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar |
 | 0.9.15 | Wetter lässt sich ohne GPS speichern (Ort eintragen) und im ThinkKira-Programm abrufen, neue Box „Fester Standort“ im Konfigurator |

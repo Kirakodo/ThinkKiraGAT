@@ -15,6 +15,7 @@ import { deviceBar, showMsg } from "./devicebar.js";
 import { el, download } from "./ui.js";
 import { touch1200, waitBootPort, readDfuZip, flashDfu, BOOT_VID } from "./dfu.js";
 
+const KIRA_PORT = 287; // Befehle der ThinkKira-Oberfläche
 const OTA = "thinkkira-gat-ota.zip";
 const UF2 = "thinkkira-gat.uf2";
 const ERASE = "thinkkira-gat-erase.uf2";
@@ -186,6 +187,18 @@ async function meshOpen(port, ms = 15000) {
   }
   return conn;
 }
+// ThinkKira-Version der laufenden Firmware („get“ → „m|funk|version“), null = kein ThinkKira
+async function kiraVersion(device) {
+  let da;
+  const antwort = new Promise((r) => (da = r));
+  device.events.onMeshPacket.subscribe((p) => {
+    const v = p?.payloadVariant?.case === "decoded" ? p.payloadVariant.value : null;
+    const f = v?.portnum === KIRA_PORT ? new TextDecoder().decode(v.payload).split("|") : [];
+    if (f[0] === "m" && f[2]) da(f[2]);
+  });
+  device.sendPacket(new TextEncoder().encode("get"), KIRA_PORT, "self", 0, false, false).catch(() => {}); // Kira-Befehle bekommen kein ACK
+  return Promise.race([antwort, sleep(3000).then(() => null)]);
+}
 async function meshClose(conn) {
   if (!conn) return;
   try {
@@ -218,7 +231,7 @@ function meshSections(c) {
     [
       "Firmware",
       [
-        ["Firmware", md?.firmwareVersion || "unbekannt"],
+        ["Firmware", c.info.kira ? "ThinkKira " + c.info.kira : md?.firmwareVersion ? "Meshtastic " + md.firmwareVersion : "unbekannt"],
         ["Bekannte Knoten", c.info.nodes.size],
         ["USB-Kennung", usbId()],
       ],
@@ -483,6 +496,7 @@ function readDevice() {
     setProgress(30);
     const c = await meshOpen(port);
     try {
+      c.info.kira = await kiraVersion(c.device);
       showInfo(meshSections(c));
     } finally {
       await meshClose(c);

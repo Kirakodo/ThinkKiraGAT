@@ -47,6 +47,8 @@ let root;
 const schutz = seitenSchutz(); // offene Seite nicht neu zeichnen, solange dort etwas geändert wird
 
 // ---------- Verbindung ----------
+// Gleich nach dem Verbinden geht die erste Frage manchmal verloren: ohne Antwort noch dreimal fragen
+const kiraNachfragen = (device, cmd) => [4000, 9000, 16000].forEach((ms) => setTimeout(() => state.device === device && !state.kira && kiraSend(cmd), ms));
 async function connect(kind) {
   try {
     setStatus("verbinde …");
@@ -64,6 +66,7 @@ async function connect(kind) {
         if (gelesen) return;
         gelesen = true;
         setTimeout(() => state.device === device && kiraSend("kget"), 1500);
+        kiraNachfragen(device, "kget");
         // Uhr des Geräts nach dem PC stellen (das GAT hat keine Funkuhr)
         device.setTime?.(Math.floor(Date.now() / 1000))?.catch?.(() => {});
       } else if (s === 2 && state.device === device && !state.closing) {
@@ -473,7 +476,7 @@ function gruppen() {
     {
       titel: "Fortgeschritten",
       zeilen: [
-        { id: "info", titel: "Geräte-Info", ic: "fa-file-alt", wert: k ? "ThinkKira " + k.version : state.metadata?.firmwareVersion, suche: ["Firmware", "Knoten-Nr."] },
+        { id: "info", titel: "Geräte-Info", ic: "fa-file-alt", wert: firmwareText(), suche: ["Firmware", "Knoten-Nr."] },
         { id: "a:neustart", titel: "Neustart", ic: "fa-redo", wert: "Gerät startet neu", aktion: frage("Gerät jetzt neu starten?", () => state.device?.reboot(2)) },
         { id: "a:aus", titel: "Ausschalten", ic: "fa-power-off", wert: "Einschalten mit der Taste am Gerät", aktion: frage("Gerät ausschalten? Einschalten danach mit der Taste am Gerät.", () => state.device?.shutdown(2)) },
         { id: "a:knoten", titel: "Knotenliste leeren", ic: "fa-users-slash", gefahr: true, wert: "Vergisst alle bekannten Knoten", aktion: frage("Alle bekannten Knoten vergessen?", () => state.device?.resetNodes()) },
@@ -484,8 +487,11 @@ function gruppen() {
   ].filter((g) => g.zeilen.length);
 }
 
+// Laufende Firmware: ThinkKira-Version; ohne ThinkKira steht „Meshtastic“ davor, damit die Nummern nicht verwechselt werden
+const firmwareText = () =>
+  state.kira?.version ? "ThinkKira " + state.kira.version : state.metadata?.firmwareVersion ? "Meshtastic " + state.metadata.firmwareVersion : null;
+
 function infoRow() {
-  const md = state.metadata;
   const me = state.nodes.get(state.myNodeNum);
   const item = (label, value) => el("div", { class: "col-6 col-md-3" }, el("div", { class: "small text-muted" }, label), el("div", { class: "fw-bold" }, value));
   const bat = me?.deviceMetrics?.batteryLevel;
@@ -494,7 +500,7 @@ function infoRow() {
     { class: "row g-2 mb-3" },
     item("Name", me?.user?.longName ?? "–"),
     item("Knoten-Nr.", state.myNodeNum ? hex(state.myNodeNum) : "–"),
-    item("Firmware", md?.firmwareVersion ?? "–"),
+    item("Firmware", firmwareText() ?? "–"),
     item("Akku", bat ? (bat > 100 ? "lädt (USB)" : bat + " %") : "–"),
   );
 }
