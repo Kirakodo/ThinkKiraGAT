@@ -65,6 +65,11 @@ static void keepChars(char *dst, size_t n, const char *val, const char *allowed,
 
 bool setDesign(const char *line);
 
+uint16_t liveSeconds(int s)
+{
+    return (uint16_t)(s < 15 ? 15 : s > 3600 ? 3600 : s);
+}
+
 static bool parseLine(char *s)
 {
     char *eq = strchr(s, '=');
@@ -95,6 +100,12 @@ static bool parseLine(char *s)
         current.arrive = (uint16_t)(a < 5 ? 5 : a > 500 ? 500 : a);
     } else if (!strcmp(key, "mqttmask"))
         current.mqttMask = (uint16_t)(atoi(val) & MQTT_ALL);
+    else if (!strcmp(key, "liveevery"))
+        current.liveEvery = liveSeconds(atoi(val));
+    else if (!strcmp(key, "liveurl") && strlen(val) < sizeof(current.liveUrl))
+        strcpy(current.liveUrl, val);
+    else if (!strcmp(key, "livename") && strlen(val) < sizeof(current.liveName))
+        strcpy(current.liveName, val);
     else if (!strcmp(key, "nodeage")) {
         int a = atoi(val);
         current.nodeAge = (uint16_t)(a < 0 ? 0 : a > 720 ? 720 : a);
@@ -228,6 +239,9 @@ bool saveSettings()
         return false;
     char t[640];
     settingsText(t, sizeof(t));
+    f.print(t);
+    // nicht in settingsText(): Die Webhook-Adresse gehört nicht in die Antwort auf „kget“
+    snprintf(t, sizeof(t), "liveevery=%u\nliveurl=%s\nlivename=%s\n", s.liveEvery, s.liveUrl, s.liveName);
     f.print(t);
     f.flush();
     f.close();

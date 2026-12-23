@@ -36,12 +36,17 @@ struct Settings {
     uint16_t nodeAge = 24; // Knoten ausblenden/löschen, wenn so viele Stunden nicht gehört (0 = nie)
     uint16_t arrive = 20;  // Ankunft am Ziel/Routenpunkt in m (5–500)
     uint8_t mapFollow = 0; // Karte folgt der Position: 0 immer, 1 erst am Rand, 2 nie
+    // Live-Standort: Das GAT merkt sich die Angaben, senden übernimmt das verbundene Programm oder die App
+    uint8_t liveOn = 0; // wie am M5: nach jedem Start aus
+    uint16_t liveEvery = 60;
+    char liveUrl[160] = "", liveName[40] = "";
     char start[10] = "nkm"; // n Name, c Uhr, k Knoten, m Nachrichten, l letzte Nachricht, s Signal, b Akku, u Laufzeit, h Hinweis
     char bar[6] = "pik";    // i Akku-Symbol, p Akku %, m Nachrichten, k Knoten
 };
 
 Settings &settings(); // lädt beim ersten Aufruf
 bool saveSettings();
+uint16_t liveSeconds(int s); // Abstand begrenzen (15 s bis 1 h)
 void settingsText(char *out, size_t n);           // alle Einstellungen als "schluessel=wert"-Zeilen
 bool setSetting(const char *key, const char *val);
 bool setDesign(const char *line); // "D|reihenfolge|seiten|start|leiste|antwort;antwort;…"

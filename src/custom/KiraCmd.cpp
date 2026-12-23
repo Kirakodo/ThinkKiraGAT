@@ -28,6 +28,8 @@
 #endif
 #include "MeshService.h"
 #include "NodeDB.h"
+#include "PowerStatus.h"
+#include "mesh/Throttle.h"
 #include "main.h"
 #include "concurrency/OSThread.h"
 #include "mesh/SinglePortModule.h"
@@ -88,6 +90,8 @@ class KiraCmdModule : public SinglePortModule
             snprintf(b, sizeof(b), "mq|%u|%u", (unsigned)settings().mqttMask, mqttState());
             reply(b);
         }
+        else if (!strcmp(cmd, "live") || !strncmp(cmd, "live|", 5))
+            liveCommand(cmd);
         else if (!strcmp(cmd, "find") || !strncmp(cmd, "find|", 5)) { // Gerät suchen (Ortung im Programm) -> F|sekunden
             int sek = cmd[4] == '|' ? atoi(cmd + 5) : 30;
             if (sek < 0) sek = 0;
@@ -396,6 +400,40 @@ class KiraCmdModule : public SinglePortModule
     }
 
   private:
+    // live|an|sekunden|name|url speichert, live|pos holt die nächste fällige Meldung. Immer: lv|an|sek||name|url (wie M5).
+    // LP|lat|lon|fix|sats|zeit|akku gibt es je Abstand nur einmal, damit PC und Handy zusammen nicht doppelt senden.
+    void liveCommand(char *cmd)
+    {
+        Settings &s = settings();
+        const bool pos = !strcmp(cmd, "live|pos");
+        if (cmd[4] == '|' && !pos) {
+            char *on = cmd + 5, *ev = strchr(on, '|'), *nm = ev ? strchr(ev + 1, '|') : nullptr;
+            char *url = nm ? strchr(nm + 1, '|') : nullptr;
+            if (url && !strpbrk(cmd, "\r\n") && strlen(url + 1) < sizeof(s.liveUrl) && (size_t)(url - nm - 1) < sizeof(s.liveName)) {
+                s.liveOn = atoi(on) != 0;
+                s.liveEvery = liveSeconds(atoi(ev + 1));
+                memcpy(s.liveName, nm + 1, url - nm - 1);
+                s.liveName[url - nm - 1] = 0;
+                strcpy(s.liveUrl, url + 1);
+                saveSettings();
+                liveLast = 0;
+            } else
+                reply("err|Live-Standort: Angaben ungültig");
+        }
+        char b[240];
+        snprintf(b, sizeof(b), "lv|%u|%u||%s|%s", s.liveOn, s.liveEvery, s.liveName, s.liveUrl);
+        reply(b);
+        if (!pos || !s.liveOn || !s.liveUrl[0] || (liveLast && Throttle::isWithinTimespanMs(liveLast, s.liveEvery * 1000UL - 1500)))
+            return;
+        if (localPosition.latitude_i || localPosition.longitude_i)
+            liveLast = millis() | 1; // 0 = sofort fällig
+        snprintf(b, sizeof(b), "LP|%ld|%ld|%d|%u|%lu|%d", (long)localPosition.latitude_i, (long)localPosition.longitude_i,
+                 gpsStatus && gpsStatus->getHasLock() ? 1 : 0, gpsStatus ? (unsigned)gpsStatus->getNumSatellites() : 0u,
+                 (unsigned long)localPosition.time,
+                 powerStatus && powerStatus->getHasBattery() ? (int)powerStatus->getBatteryChargePercent() : -1);
+        reply(b);
+    }
+    uint32_t liveLast = 0; // letzte ausgegebene Meldung
     void sendAll()
     {
         char t[640], line[240];

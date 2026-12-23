@@ -865,6 +865,13 @@ function pageNodes() {
   );
 }
 
+// Live-Standort: Das GAT hat kein WLAN, senden übernimmt das ThinkKira-Programm. Die Felder kommen deshalb von dort.
+function liveBox() {
+  const z = window.ThinkKiraHost?.appZeilen?.().find((x) => x.id === "app:live");
+  if (!z) return null;
+  return group(z.titel, z.kasten ? z.kasten({ sagen: toast, danach: render }) : btn("Live-Standort einstellen", "fa-tower-broadcast", z.aktion));
+}
+
 function pageContent() {
   const p = state.page;
   if (p === "device") return pageDevice();
@@ -874,7 +881,7 @@ function pageContent() {
   if (p === "mqtt") return mqttSeite({ state, weg: "programm", btn, grid, toast, withEdit, kiraSend, kiraSpeichern });
   if (p === "info") return infoRow();
   if (p === "cfg:lora" && window.ThinkKiraHost) return configBox("lora"); // hat eigene Abschnitte
-  if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)), p === "cfg:security" ? meshNummerBox() : p === "cfg:position" ? festerStandortBox({ state, toast, renderSoon }) : null);
+  if (p.startsWith("cfg:")) return grid(configBox(p.slice(4)), p === "cfg:security" ? meshNummerBox() : p === "cfg:position" ? festerStandortBox({ state, toast, renderSoon }) : null, p === "cfg:position" ? liveBox() : null);
   if (p === "modules") return pageModules();
   if (p === "kira") return pageKira();
   if (p === "weather") return pageWeather();

@@ -2,7 +2,7 @@
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.16 (23.12.2026).** Neu: MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
+> **Stand: v0.9.16 (23.12.2026).** Neu: Live-Standort wird im Gerät gespeichert und gilt für PC und Handy. MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
 
 ## Inhalt
 
@@ -19,6 +19,7 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **Track:** Weg aufzeichnen (alle 10 s, ab 10 m), bis 5 Tracks mit je 1535 Punkten im internen Speicher
 - **Karte:** eigene Position, Wegpunkte, Ziel und laufender Track zum Zoomen und Verschieben (keine Offline-Karte, kein Speicher-Chip)
 - **Wetter** (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene Position. Kommt per Funk von einem anderen Gerät oder über den Konfigurator. Ohne GPS: dort einen Ort eintragen
+- **Live-Standort:** Webhook-Adresse, Name und Abstand stehen im Gerät (Gerät → GPS). Gesendet wird über das ThinkKira-Programm oder die App, solange das Gerät verbunden ist. Nach einem Neustart ist es aus.
 - **MQTT:** eigener oder öffentlicher Server, im Konfigurator einzeln wählbar, was gesendet (Standort, Akku, Name, Nachrichten, Daten anderer Geräte) und was geholt wird (Uhrzeit, Nachrichten, Standorte), je Kanal an oder aus. Läuft über das ThinkKira-Programm oder die App, solange das Gerät dort per USB oder Bluetooth verbunden ist.
 - **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte mit Alarm und „Hinführen“
 - **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
@@ -104,7 +105,7 @@ Kira-Oberfläche gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statu
 | 0.9.12 | Eingaben im Konfigurator bleiben gespeichert |
 | 0.9.13 | Konfigurator zeigt nur noch, was das GAT562 kann, Schalter für Geräte-Telemetrie |
 | 0.9.14 | Knopf „Neue Mesh-Nummer“ (Sicherheit), Sicherungen kopieren den Schlüssel nicht mehr auf ein anderes Gerät |
-| 0.9.16 | MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar |
+| 0.9.16 | Live-Standort: Adresse, Name und Abstand im Gerät gespeichert (Gerät → GPS), gilt für PC und Handy, kein doppeltes Senden. MQTT über das ThinkKira-Programm oder die App: Server, Senden, Holen und Kanäle einzeln wählbar |
 | 0.9.15 | Wetter lässt sich ohne GPS speichern (Ort eintragen) und im ThinkKira-Programm abrufen, neue Box „Fester Standort“ im Konfigurator |
 
 ## Lizenz
