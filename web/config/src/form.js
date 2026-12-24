@@ -133,7 +133,14 @@ export function renderMessage(schema, msg, opts = {}) {
       case "scalar": {
         const custom = opts.custom?.[field.localName];
         const { input, id } = custom ? custom(get, set) : scalarInput(field, field.scalar, get, set, grenze(schema, field.localName));
-        box.append(row(label, input, id));
+        const zeile = row(label, input, id);
+        if (field.localName === "fixedPin") {
+          // Der feste PIN gilt nur im Modus „Fester PIN“ (FIXED_PIN = 1). Das Gerät liefert aber immer 123456 mit
+          const zeigen = () => zeile.classList.toggle("d-none", msg.mode !== 1);
+          box.addEventListener("change", zeigen);
+          zeigen();
+        }
+        box.append(zeile);
         break;
       }
       case "enum": {
