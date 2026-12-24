@@ -9,11 +9,13 @@
 //   Routen: rtb|Name · rta|name|lat|lon · rte -> R|ok|punkte|routen · rtl -> R|#|Name, R|name|lat|lon …, R|end|routen|aktiv|punkt
 //   · rtd|Name ("" = alle) · rts|nr|ab (Route starten, ab 0) · Tracks: trk[|id] -> t|stück … t|end|punkte · tls -> tk|id|start|punkte|läuft … tk|end
 //   · trc[|id] (löschen) · tron / troff (Aufzeichnung) · mapfollow|n · arrive|m
+//   Textkonsole wie am USB-Kabel (KiraCli.h): c|<Befehl> -> c|zeile\nzeile …, zuletzt c|end
 //   Wetter: wx|W1|… (Zeile von WeatherNow format=kira) -> x|ok
 // SPDX-License-Identifier: GPL-3.0-only
 #include "configuration.h"
 #if defined(THINKKIRA_GAT) && !HAS_SCREEN
 #include "GPSStatus.h"
+#include "KiraCli.h"
 #include "KiraTrack.h"
 #include "KiraNav.h"
 #include "KiraWeather.h"
@@ -46,7 +48,7 @@ namespace ThinkKira
 void findRequest(uint32_t sek); // KiraShell.cpp: Gerät suchen (piepen + blinken), 0 = aus
 
 // 0 aus oder nicht verbunden, 1 verbunden (WLAN), 2 läuft über Programm/App (MQTT Client Proxy)
-static unsigned mqttState()
+unsigned mqttState()
 {
 #if !MESHTASTIC_EXCLUDE_MQTT
     if (moduleConfig.mqtt.enabled && mqtt)
@@ -68,7 +70,9 @@ class KiraCmdModule : public SinglePortModule
         char cmd[240] = {0};
         size_t n = mp.decoded.payload.size < sizeof(cmd) - 1 ? mp.decoded.payload.size : sizeof(cmd) - 1;
         memcpy(cmd, mp.decoded.payload.bytes, n);
-        if (!strcmp(cmd, "kget"))
+        if (!strncmp(cmd, "c|", 2)) // Textkonsole (KiraCli.h): c|help → c|zeile\nzeile …, c|end
+            cliPort(cmd + 2, true);
+        else if (!strcmp(cmd, "kget"))
             sendAll();
         else if (!strncmp(cmd, "kset|", 5))
             set(cmd + 5);
@@ -150,7 +154,7 @@ class KiraCmdModule : public SinglePortModule
             reply(weatherSet(cmd + 3, 0) ? "x|ok" : "err|Wetterzeile ungültig");
         else if (!strncmp(cmd, "wp", 2))
             waypointCommand(cmd);
-        else
+        else if (!cliPort(cmd, false)) // „help“ geht auch ohne c|
             reply("err|unbekannter Befehl");
         return ProcessMessage::STOP;
     }
@@ -382,9 +386,9 @@ class KiraCmdModule : public SinglePortModule
             outbox = new Outbox(this);
         outbox->push(std::move(t));
     }
-    void reply(const char *text) { queue(text); }
 
   public:
+    void reply(const char *text) { queue(text); }
     void sendRaw(const char *text)
     {
         meshtastic_MeshPacket *p = allocDataPacket();
@@ -494,11 +498,20 @@ class KiraCmdModule : public SinglePortModule
     }
 };
 
+static KiraCmdModule *cmdModule = nullptr;
 void setupCmd()
 {
-    static KiraCmdModule *m = nullptr;
-    if (!m)
-        m = new KiraCmdModule();
+    if (!cmdModule)
+        cmdModule = new KiraCmdModule();
+}
+void cliSend(const char *text)
+{
+    if (cmdModule)
+        cmdModule->reply(text);
+}
+void cliFind(uint32_t seconds)
+{
+    findRequest(seconds);
 }
 
 } // namespace ThinkKira

@@ -23,6 +23,7 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **MQTT:** eigener oder öffentlicher Server, im Konfigurator einzeln wählbar, was gesendet (Standort, Akku, Name, Nachrichten, Daten anderer Geräte) und was geholt wird (Uhrzeit, Nachrichten, Standorte), je Kanal an oder aus. Läuft über das ThinkKira-Programm oder die App, solange das Gerät dort per USB oder Bluetooth verbunden ist.
 - **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte mit Alarm und „Hinführen“
 - **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
+- **Konsole:** `help` zeigt alle Befehle des Geräts, dazu `info`, `status`, `version`, `update`, `neustart`, `nodes`, `funk`, `suchen`, `live`, `mqtt`, `modus`, `sprache`, `gps`, `wetter`, `track`. Im ThinkKira-Programm und in der App unter **Gerät** → **Konsole**, am USB-Kabel (115200 Baud) mit `help`. `update` nennt die Version, aufgespielt wird im Programm oder in der App unter **Firmware**
 - **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
 - **Update:** per USB ohne Knopf oder per Bluetooth, auch aus dem ThinkKira-Programm
 

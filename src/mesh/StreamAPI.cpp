@@ -10,6 +10,8 @@
 
 #ifdef THINKKIRA
 #include "custom/core/KiraConsole.h" // THINKKIRA
+#elif defined(THINKKIRA_GAT) && !HAS_SCREEN
+#include "custom/KiraCli.h" // THINKKIRA
 #endif
 
 #define START1 0x94
@@ -163,8 +165,8 @@ int32_t StreamAPI::readStream()
             if (ptr == 0) { // looking for START1
                 if (c != START1) {
                     rxPtr = 0; // failed to find framing
-#ifdef THINKKIRA
-                    ThinkKira::consoleFeed(c); // THINKKIRA: Textbefehle "kira ..." (src/custom/core/KiraConsole.cpp)
+#if defined(THINKKIRA) || (defined(THINKKIRA_GAT) && !HAS_SCREEN)
+                    ThinkKira::consoleFeed(c); // THINKKIRA: Textbefehle "help", "kira ..." (src/custom/KiraCli.cpp)
 #endif
                 }
             } else if (ptr == 1) { // looking for START2
