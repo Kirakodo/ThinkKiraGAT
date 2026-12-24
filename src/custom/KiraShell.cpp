@@ -24,6 +24,7 @@
 #include "airtime.h"
 #include "modules/NodeInfoModule.h"
 #include "main.h"
+#include "sleep.h"
 #include "KiraOled.h"
 #include <OLEDDisplayFonts.h>
 #include <algorithm>
@@ -132,6 +133,7 @@ class Shell : private concurrency::OSThread
         lastInput = millis();
         if (inputBroker)
             inputObserver.observe(inputBroker);
+        deepSleepObserver.observe(&notifyDeepSleep);
         bootUntil = millis() + 2000; // Startbild
 #ifdef LED_BLUE
         pinMode(LED_BLUE, OUTPUT);
@@ -149,6 +151,15 @@ class Shell : private concurrency::OSThread
     KiraOled *disp;
     CallbackObserver<Shell, const InputEvent *> inputObserver =
         CallbackObserver<Shell, const InputEvent *>(this, &Shell::handleInput);
+    // Ausschalten (Menü, App, Akku leer): der nRF52 lässt die Versorgung an, das OLED würde sonst weiterleuchten
+    CallbackObserver<Shell, void *> deepSleepObserver = CallbackObserver<Shell, void *>(this, &Shell::beforeDeepSleep);
+    int beforeDeepSleep(void *)
+    {
+        on = false;
+        setLed(false);
+        disp->powerOff();
+        return 0;
+    }
 
     Page page = P_START;
     View view = V_PAGE;
