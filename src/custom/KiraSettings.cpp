@@ -82,7 +82,7 @@ static bool parseLine(char *s)
     else if (!strcmp(key, "lang"))
         current.lang = !strcmp(val, "en") ? 1 : 0;
     else if (!strcmp(key, "lightoff"))
-        current.lightOff = (uint8_t)(atoi(val) % 5);
+        current.lightOff = (uint8_t)(atoi(val) % LIGHT_OFF_COUNT);
     else if (!strcmp(key, "beep"))
         current.beep = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "replies"))
@@ -91,6 +91,16 @@ static bool parseLine(char *s)
         current.sosKey = (uint8_t)(atoi(val) % 4);
     else if (!strcmp(key, "sostext") && strlen(val) < sizeof(current.sosText) && *val)
         strcpy(current.sosText, val);
+    else if (!strcmp(key, "sosdelay")) {
+        int d = atoi(val);
+        current.sosDelay = (uint8_t)(d < 0 ? 0 : d > 30 ? 30 : d);
+    } else if (!strcmp(key, "sosrepeat")) {
+        int r = atoi(val);
+        current.sosRepeat = (uint16_t)(r < 30 ? 30 : r > 3600 ? 3600 : r);
+    } else if (!strcmp(key, "soschan"))
+        current.sosChannel = (uint8_t)(atoi(val) & 7);
+    else if (!strcmp(key, "ledmask"))
+        current.ledMask = (uint8_t)(atoi(val) & 63);
     else if (!strcmp(key, "leds"))
         current.leds = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "profile"))
@@ -178,9 +188,11 @@ void settingsText(char *out, size_t n)
     Settings &s = settings();
     snprintf(out, n,
              "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n"
-             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\narrive=%u\nnodeage=%u\nmqttmask=%u\n",
+             "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\narrive=%u\nnodeage=%u\nmqttmask=%u\n"
+             "sosdelay=%u\nsosrepeat=%u\nsoschan=%u\nledmask=%u\n",
              s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
-             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow, s.arrive, s.nodeAge, s.mqttMask);
+             s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow, s.arrive, s.nodeAge, s.mqttMask,
+             s.sosDelay, s.sosRepeat, s.sosChannel, s.ledMask);
 }
 
 bool setSetting(const char *key, const char *val)
@@ -263,8 +275,8 @@ bool setReplies(const char *r)
 
 uint32_t lightOffMs()
 {
-    static const uint32_t ms[] = {15000, 30000, 60000, 300000, 0};
-    return ms[settings().lightOff % 5];
+    static const uint32_t ms[] = {15000, 30000, 60000, 300000, 0, 120000, 600000};
+    return ms[settings().lightOff % LIGHT_OFF_COUNT];
 }
 
 uint16_t mqttMask()

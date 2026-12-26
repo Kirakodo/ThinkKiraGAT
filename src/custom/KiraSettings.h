@@ -15,17 +15,25 @@ constexpr uint8_t SYNC_KIRA = 0x24;
 
 enum SosKey : uint8_t { SOS_KEY_OFF = 0, SOS_KEY_HASH = 1, SOS_KEY_STAR = 2, SOS_KEY_ZERO = 3 };
 
+// Bits wie in ThinkKiraM5 und ThinkKiraSX (KiraLed.h)
+enum LedEvent : uint8_t { LED_MSG = 1, LED_ARRIVE = 2, LED_SOS = 4, LED_FIX = 8, LED_TRACK = 16, LED_LOWBAT = 32 };
+constexpr uint8_t LIGHT_OFF_COUNT = 7;
+
 struct Settings {
     uint16_t mqttMask = 0x1ff; // MQTT: was gesendet und geholt wird (KiraMqtt.h), Vorgabe alles
     RadioMode radioMode = RADIO_KIRA; // Vorgabe: Kira-Funk
     uint8_t lang = 0;                 // 0 Deutsch, 1 Englisch
-    uint8_t lightOff = 1;             // Anzeige aus nach: 0 15 s, 1 30 s, 2 1 min, 3 5 min, 4 nie
+    uint8_t lightOff = 1;             // Anzeige aus nach: 0 15 s, 1 30 s, 2 1 min, 3 5 min, 4 nie, 5 2 min, 6 10 min
     uint8_t beep = 1;                 // Tastenton / Nachrichtenton
     char replies[170] = "OK;Ja;Nein;Bin unterwegs;Komme gleich;Alles gut;Wo bist du?;Brauche Hilfe";
     // SOS (fester Text, damit sich Kira-Geräte gegenseitig erkennen)
-    uint8_t sosKey = SOS_KEY_HASH; // Taste lang drücken = SOS (mit 5 s Countdown)
+    uint8_t sosKey = SOS_KEY_HASH; // Taste lang drücken = SOS
+    uint8_t sosDelay = 5;          // Countdown in s (0–30)
+    uint16_t sosRepeat = 30;       // Wiederholung in s (30–3600)
+    uint8_t sosChannel = 0;        // Kanal 0–7
     char sosText[48] = "SOS! Notfall";
-    uint8_t leds = 1; // blaue LED: Nachricht, SOS, Wecker
+    uint8_t leds = 1; // blaue LED (Hauptschalter), Wecker und „Gerät suchen“ blinken immer mit
+    uint8_t ledMask = LED_MSG | LED_SOS; // wann die LED blinkt
     uint8_t profile = 0xFF; // Energieprofil, 0xFF = eigene Einstellungen
     // Wecker
     uint8_t alarmOn = 0, alarmH = 7, alarmM = 0;
