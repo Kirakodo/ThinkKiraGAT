@@ -224,7 +224,7 @@ async function neuLesen(...bereiche) {
   await new Promise((r) => setTimeout(r, 600));
 }
 
-const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt", nodeage: "Knoten ausblenden" };
+const KIRA_NAMES = { radio: "Funk", lang: "Sprache", lightoff: "Anzeige aus", beep: "Töne", replies: "Schnellantworten", soskey: "SOS-Taste", sostext: "SOS-Text", leds: "LED-Hinweise", profile: "Energie", alarm: "Wecker", mapfollow: "Karte folgt", nodeage: "Knoten ausblenden", sosdelay: "SOS-Countdown", sosrepeat: "SOS-Abstand", soschan: "SOS-Kanal", ledmask: "LED blinkt bei" };
 
 // ---------- Speichern ----------
 // einzeln: ohne Bündelung (begin/commit). Nötig beim Schlüssel: Danach hat das Gerät sofort eine neue Mesh-Nummer,
@@ -603,12 +603,26 @@ function pageKira() {
   f._days = [31, 127, 96, 0].includes(aDays) ? aDays : 31;
   alarmDays.value = String(f._days);
   const replies = el("textarea", { rows: "8", class: "form-control form-control-sm" }, (f.replies ?? "").split(";").join("\n"));
+  // Ab 0.9.22: Countdown, Abstand und Kanal für SOS, LED je Ereignis, Anzeige aus nach 2 oder 10 min
+  const neu = k.sosdelay !== undefined;
+  const zahlen = [];
+  const zahl = (key, label, min, max) => {
+    const i = el("input", { type: "number", class: "form-control form-control-sm", min: String(min), max: String(max), step: "1", value: f[key], oninput: (e) => (f[key] = e.target.value) });
+    zahlen.push(i);
+    return row(label, i);
+  };
+  const LED_WANN = [[1, "Nachricht"], [4, "SOS"], [2, "Ziel erreicht"], [8, "GPS hat eine Position"], [16, "Track läuft"], [32, "Akku unter 15 %"]];
+  const ledSchalter = ([bit, label]) => {
+    const i = el("input", { type: "checkbox", class: "form-check-input me-1", checked: f.ledmask & bit ? "" : null, onchange: () => (f.ledmask = i.checked ? f.ledmask | bit : f.ledmask & ~bit) });
+    return el("div", { class: "form-check" }, el("label", { class: "form-check-label small" }, i, label));
+  };
   const save = async () => {
+    if (zahlen.some((i) => !i.value || !i.checkValidity())) return toast("SOS: Countdown 0–30 s, Wiederholen 30–3600 s, Kanal 0–7.", true);
     f.replies = replies.value.split("\n").map((x) => x.trim().replace(/[;|]/g, ",")).filter(Boolean).join(";");
     if (new TextEncoder().encode(f.replies).length > 169) return toast("Schnellantworten: zusammen höchstens 169 Zeichen.", true);
     const [h, m] = alarmTime.value.split(":").map(Number);
     f.alarm = `${alarmOn.checked ? 1 : 0},${(h || 0) * 100 + (m || 0)},${f._days}`;
-    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage"].filter((x) => String(f[x]) !== String(state.kira[x])); // Stand jetzt, nicht beim Öffnen der Seite
+    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage", ...(neu ? ["sosdelay", "sosrepeat", "soschan", "ledmask"] : [])].filter((x) => String(f[x]) !== String(state.kira[x])); // Stand jetzt, nicht beim Öffnen der Seite
     if (!keys.length) return toast("Keine Änderungen.");
     for (const x of keys) {
       if (!(await kiraSpeichern(`kset|${x}=${f[x]}`))) return;
@@ -625,17 +639,19 @@ function pageKira() {
       hint("Einstellungen der ThinkKira-Oberfläche am Gerät (Firmware " + (k.version ?? "?") + ")."),
       row("Funk (Gerät startet neu)", sel("radio", [["kira", "Kira-Funk"], ["meshtastic", "Meshtastic"]])),
       row("Sprache", sel("lang", [["de", "Deutsch"], ["en", "English"]])),
-      row("Anzeige aus nach", sel("lightoff", [[0, "15 s"], [1, "30 s"], [2, "1 min"], [3, "5 min"], [4, "nie"]])),
+      row("Anzeige aus nach", sel("lightoff", neu ? [[0, "15 s"], [1, "30 s"], [2, "1 min"], [5, "2 min"], [3, "5 min"], [6, "10 min"], [4, "nie"]] : [[0, "15 s"], [1, "30 s"], [2, "1 min"], [3, "5 min"], [4, "nie"]])),
       row("Töne", sel("beep", [[1, "an"], [0, "aus"]])),
       row("LED-Hinweise (blau)", sel("leds", [[1, "an"], [0, "aus"]])),
+      ...(neu ? [el("div", { class: "form-label small mb-0" }, "LED blinkt bei"), ...LED_WANN.map(ledSchalter)] : []),
       row("Energie", sel("profile", [[255, "Eigene Einstellungen"], [0, "Wandern (GPS 30 s)"], [1, "Basis (GPS 5 min)"], [2, "Nur Nachrichten (GPS aus)"], [3, "Maximal sparen (GPS und Bluetooth aus)"], [4, "Automatisch (GPS je nach Nutzung und Akku)"]])),
       row("Karte folgt der Position", sel("mapfollow", [[0, "immer"], [1, "erst am Rand"], [2, "nie"]])),
       k.nodeage === undefined ? null : row("Knoten ausblenden nach (nicht gehört seit)", sel("nodeage", [[1, "1 Stunde"], [6, "6 Stunden"], [24, "24 Stunden"], [72, "3 Tagen"], [168, "7 Tagen"], [0, "nie"]])),
     ),
     group(
       "SOS und Wecker",
-      row("SOS-Taste (lang drücken, 5 s Countdown)", sel("soskey", [[1, "# lang"], [2, "* lang"], [3, "0 lang"], [0, "aus"]])),
+      row(neu ? "SOS-Taste (lang drücken)" : "SOS-Taste (lang drücken, 5 s Countdown)", sel("soskey", [[1, "# lang"], [2, "* lang"], [3, "0 lang"], [0, "aus"]])),
       row("SOS-Text", txt("sostext", 40)),
+      ...(neu ? [zahl("sosdelay", "SOS-Countdown (0–30 s)", 0, 30), zahl("sosrepeat", "SOS wiederholen alle (30–3600 s)", 30, 3600), zahl("soschan", "SOS-Kanal (0–7)", 0, 7)] : []),
       el("div", { class: "form-check mb-1" }, el("label", { class: "form-check-label small" }, alarmOn, "Wecker an")),
       row("Weckzeit", alarmTime),
       row("Tage", alarmDays),

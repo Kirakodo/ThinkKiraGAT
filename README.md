@@ -1,8 +1,8 @@
-# ThinkKiraGAT v0.9.21
+# ThinkKiraGAT v0.9.22
 
 Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Meshnology verkauft): LoRa-Funkgerät mit T9-Tastatur, 1,3"-OLED, GPS und 1 W Sendeleistung.
 
-> **Stand: v0.9.21 (24.12.2026).** Neu: Beim Ausschalten geht die Anzeige jetzt immer aus (blieb vorher an und zog Strom). Gilt für Menü, App und leeren Akku. Der Konfigurator zeigt „Fester PIN“ nur, wenn der passende Bluetooth-Modus eingestellt ist. Konsole mit `help`, `info`, `status`, `update` und mehr, im ThinkKira-Programm und in der App unter Gerät → Konsole, am USB-Kabel mit `help`. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
+> **Stand: v0.9.22 (26.12.2026).** Neu: SOS-Countdown, Wiederholung und Kanal sind einstellbar wie bei M5 und SX, ebenso, wann die blaue LED blinkt. „Anzeige aus nach“ gibt es auch mit 2 und 10 Minuten. Beim Ausschalten geht die Anzeige jetzt immer aus (blieb vorher an und zog Strom). Gilt für Menü, App und leeren Akku. Der Konfigurator zeigt „Fester PIN“ nur, wenn der passende Bluetooth-Modus eingestellt ist. Konsole mit `help`, `info`, `status`, `update` und mehr, im ThinkKira-Programm und in der App unter Gerät → Konsole, am USB-Kabel mit `help`. Eigene Kira-Oberfläche mit Nachrichten, Knoten, Navigation, Wetter, SOS und Wecker. Meshtastic läuft nur noch als Funk-Unterbau. Ältere Versionen: [Versionen](#versionen).
 
 ## Inhalt
 
@@ -21,8 +21,8 @@ Eigene Firmware für das **GAT562 30S T9 Mesh-Handheld** (GAT-IoT, auch als Mesh
 - **Wetter** (WeatherNow): Temperatur, Wind, Tageswerte und Regen der nächsten 2 Stunden für die eigene Position. Kommt per Funk von einem anderen Gerät oder über den Konfigurator. Ohne GPS: dort einen Ort eintragen
 - **Live-Standort:** Webhook-Adresse, Name und Abstand stehen im Gerät (Gerät → GPS). Gesendet wird über das ThinkKira-Programm oder die App, solange das Gerät verbunden ist. Bleibt auch nach einem Neustart an, bis du ihn ausschaltest. Nach dem Einschalten meldet er sich einmal auch ohne Position.
 - **MQTT:** eigener oder öffentlicher Server, im Konfigurator einzeln wählbar, was gesendet (Standort, Akku, Name, Nachrichten, Daten anderer Geräte) und was geholt wird (Uhrzeit, Nachrichten, Standorte), je Kanal an oder aus. Läuft über das ThinkKira-Programm oder die App, solange das Gerät dort per USB oder Bluetooth verbunden ist.
-- **SOS:** Taste lang drücken (Vorgabe #, einstellbar), 5 s Countdown, dann alle 30 s mit Position. SOS anderer Geräte mit Alarm und „Hinführen“
-- **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Nachricht, SOS und Wecker
+- **SOS:** Taste lang drücken (Vorgabe #, einstellbar), Countdown (Vorgabe 5 s), dann mit Position wiederholt (Vorgabe alle 30 s). Countdown, Abstand und Kanal einstellbar. SOS anderer Geräte mit Alarm und „Hinführen“
+- **Wecker, Energieprofile** (Automatisch, Wandern, Basis, Nur Nachrichten, Maximal sparen), **blaue LED** bei Wecker und wählbar bei Nachricht, SOS, Ziel erreicht, GPS-Position, Track und schwachem Akku
 - **Konsole:** `help` zeigt alle Befehle des Geräts, dazu `info`, `status`, `version`, `update`, `neustart`, `nodes`, `funk`, `suchen`, `live`, `mqtt`, `modus`, `sprache`, `gps`, `wetter`, `track`. Im ThinkKira-Programm und in der App unter **Gerät** → **Konsole**, am USB-Kabel (115200 Baud) mit `help`. `update` nennt die Version, aufgespielt wird im Programm oder in der App unter **Firmware**
 - **Sprache:** Deutsch oder Englisch (am Gerät oder im Loader)
 - **Update:** per USB ohne Knopf oder per Bluetooth, auch aus dem ThinkKira-Programm
@@ -112,6 +112,7 @@ Kira-Oberfläche gestalten: Seiten-Reihenfolge, Seiten an/aus, Startseite, Statu
 | 0.9.18 | Live-Standort bleibt auch nach einem Neustart an, bis du ihn ausschaltest. Meldet sich beim Einschalten einmal bei der Live-Seite, auch ohne Position. Behoben: Die Geräte-Info im Konfigurator zeigt die ThinkKira-Version statt der Meshtastic-Nummer, der Loader beim Auslesen ebenso |
 | 0.9.19 | Konsole: `help` zeigt alle Befehle des Geräts, dazu `info`, `status`, `version`, `update`, `neustart`, `nodes`, `funk`, `suchen` und mehr, gleich über USB, Bluetooth |
 | 0.9.21 | Beim Ausschalten geht die Anzeige jetzt immer aus (blieb vorher an und zog Strom). Gilt für Menü, App und leeren Akku. |
+| 0.9.22 | SOS: Countdown, Wiederholung und Kanal einstellbar. Blaue LED: wählbar, wann sie blinkt. „Anzeige aus nach“ auch 2 und 10 Minuten. Alles auch im ThinkKira-Programm für alle Geräte zusammen |
 | 0.9.20 | Der Konfigurator zeigt „Fester PIN“ nur, wenn der passende Bluetooth-Modus eingestellt ist. |
 
 ## Lizenz

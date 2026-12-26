@@ -175,7 +175,7 @@ class Shell : private concurrency::OSThread
     char toast[48] = {0};
     uint32_t bootUntil = 0;
     bool offScreen = false;
-    // SOS (eigenes): Countdown, dann alle 30 s senden
+    // SOS (eigenes): Countdown, dann senden und wiederholen (sosDelay, sosRepeat)
     enum SosState : uint8_t { SOS_OFF, SOS_COUNT, SOS_ON };
     SosState sos = SOS_OFF;
     uint32_t sosStart = 0, sosLast = 0;
@@ -187,7 +187,8 @@ class Shell : private concurrency::OSThread
     uint32_t findUntil = 0, findBeep = 0; // Gerät suchen: piepen und blinken bis dann
     uint16_t findSeen = 0;
     // LED und Schreib-Zweck
-    uint32_t ledFlashUntil = 0;
+    uint32_t ledFlashUntil = 0, ledTrackAt = 0, ledBatAt = 0;
+    bool ledHadFix = false;
     int ledState = -1;
     bool editAlarm = false;
     uint32_t toastUntil = 0;
@@ -1154,7 +1155,8 @@ class Shell : private concurrency::OSThread
         } else if (sos != SOS_OFF && view != V_MENU) {
             char b[40];
             if (sos == SOS_COUNT) {
-                uint32_t left = (5000 - std::min<uint32_t>(5000, millis() - sosStart) + 999) / 1000;
+                const uint32_t total = settings().sosDelay * 1000UL;
+                uint32_t left = (total - std::min<uint32_t>(total, millis() - sosStart) + 999) / 1000;
                 snprintf(b, sizeof(b), L("SOS in %lu s", "SOS in %lu s"), (unsigned long)left);
                 bigCentered(b, L("Taste = Abbruch", "Key = cancel"));
             } else {
@@ -1268,9 +1270,9 @@ class Shell : private concurrency::OSThread
         items.push_back(b);
         snprintf(b, sizeof(b), "%s: %s", L("Sprache", "Language"), settings().lang ? "English" : "Deutsch");
         items.push_back(b);
-        static const char *const lo[] = {"15 s", "30 s", "1 min", "5 min", "-"};
+        static const char *const lo[] = {"15 s", "30 s", "1 min", "5 min", "-", "2 min", "10 min"};
         snprintf(b, sizeof(b), "%s: %s", L("Anzeige aus", "Screen off"),
-                 settings().lightOff == 4 ? L("nie", "never") : lo[settings().lightOff % 5]);
+                 settings().lightOff == 4 ? L("nie", "never") : lo[settings().lightOff % LIGHT_OFF_COUNT]);
         items.push_back(b);
         snprintf(b, sizeof(b), "%s: %s", L("Töne", "Sounds"), settings().beep ? L("an", "on") : L("aus", "off"));
         items.push_back(b);
@@ -1623,7 +1625,7 @@ class Shell : private concurrency::OSThread
             menuSel = settings().lang;
             break;
         case 3:
-            openMenu(M_LIGHT, L("Anzeige aus nach", "Screen off after"), {"15 s", "30 s", "1 min", "5 min", L("nie", "never")}, V_PAGE);
+            openMenu(M_LIGHT, L("Anzeige aus nach", "Screen off after"), {"15 s", "30 s", "1 min", "5 min", L("nie", "never"), "2 min", "10 min"}, V_PAGE);
             menuSel = settings().lightOff;
             break;
         case 4:
@@ -1669,7 +1671,7 @@ class Shell : private concurrency::OSThread
         else
             snprintf(t, sizeof(t), "%s - Position unbekannt (kein GPS)", settings().sosText);
         if (kiraMessages)
-            kiraMessages->send(t, NODENUM_BROADCAST, 0);
+            kiraMessages->send(t, NODENUM_BROADCAST, settings().sosChannel);
         if (positionModule)
             positionModule->sendOurPosition();
         sosLast = millis();
@@ -1680,7 +1682,7 @@ class Shell : private concurrency::OSThread
     {
         sos = SOS_OFF;
         if (kiraMessages)
-            kiraMessages->send("SOS beendet - alles in Ordnung.", NODENUM_BROADCAST, 0);
+            kiraMessages->send("SOS beendet - alles in Ordnung.", NODENUM_BROADCAST, settings().sosChannel);
         showToast(L("SOS beendet", "SOS stopped"));
     }
     void setLed(bool v)
@@ -1692,10 +1694,29 @@ class Shell : private concurrency::OSThread
         }
 #endif
     }
+    void ledEvent(LedEvent e, uint32_t until)
+    {
+        if (settings().ledMask & e)
+            ledFlashUntil = until;
+    }
     void ledTick(uint32_t now)
     {
+        const uint8_t mask = settings().ledMask;
+        const bool fix = gpsStatus && gpsStatus->getHasLock();
+        if (fix && !ledHadFix)
+            ledEvent(LED_FIX, now + 400);
+        ledHadFix = fix;
+        if ((mask & LED_TRACK) && runningTrack() >= 0 && now - ledTrackAt >= 30000) {
+            ledTrackAt = now;
+            ledFlashUntil = now + 100;
+        }
+        if ((mask & LED_LOWBAT) && powerStatus && powerStatus->getHasBattery() && !powerStatus->getHasUSB() &&
+            powerStatus->getBatteryChargePercent() < 15 && now - ledBatAt >= 10000) {
+            ledBatAt = now;
+            ledFlashUntil = now + 100;
+        }
         bool sosIn = kiraMessages && kiraMessages->sos().active && now - kiraMessages->sos().atMs < 30 * 60 * 1000UL;
-        bool blink = sos != SOS_OFF || sosIn || alarmRing || findUntil;
+        bool blink = ((mask & LED_SOS) && (sos != SOS_OFF || sosIn)) || alarmRing || findUntil;
         uint32_t ph = now % 2000;
         bool v = settings().leds && (now < ledFlashUntil || (blink && (ph < 100 || (ph >= 250 && ph < 350))));
         setLed(v);
@@ -2051,7 +2072,7 @@ class Shell : private concurrency::OSThread
             char b[48];
             snprintf(b, sizeof(b), "%s %s", L("Neu von", "New from"), nodeName(m.from).c_str());
             showToast(b, 3000);
-            ledFlashUntil = now + 150;
+            ledEvent(LED_MSG, now + 150);
             if (settings().beep)
                 playBeep();
             if (view == V_PAGE && pageOn(P_MSGS)) { // Nachrichtenseite mit der neuesten zeigen
@@ -2069,6 +2090,7 @@ class Shell : private concurrency::OSThread
             lastInput = now;
             setOn(true);
             showToast(L("Ziel erreicht", "Arrived"), 3000);
+            ledEvent(LED_ARRIVE, now + 1000);
             if (settings().beep)
                 playBeep();
         }
@@ -2091,11 +2113,11 @@ class Shell : private concurrency::OSThread
                 followLon = localPosition.longitude_i;
             }
         }
-        // SOS: Countdown, dann senden und alle 30 s wiederholen
+        // SOS: Countdown, dann senden und wiederholen
         if (sos == SOS_COUNT) {
             dirty = true;
             lastInput = now;
-            if (now - sosStart >= 5000) {
+            if (now - sosStart >= settings().sosDelay * 1000UL) {
                 sos = SOS_ON;
                 sosCount = 0;
                 sendSos();
@@ -2104,7 +2126,7 @@ class Shell : private concurrency::OSThread
         } else if (sos == SOS_ON) {
             navFastFor(60000);
             lastInput = now; // Anzeige bleibt an
-            if (now - sosLast >= 30000)
+            if (now - sosLast >= settings().sosRepeat * 1000UL)
                 sendSos();
         }
         // SOS von einem anderen Gerät
