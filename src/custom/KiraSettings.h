@@ -35,6 +35,7 @@ struct Settings {
     uint8_t leds = 1; // blaue LED (Hauptschalter), Wecker und „Gerät suchen“ blinken immer mit
     uint8_t ledMask = LED_MSG | LED_SOS; // wann die LED blinkt
     uint8_t profile = 0xFF; // Energieprofil, 0xFF = eigene Einstellungen
+    uint8_t battNote = 1; // Hinweis „bitte abstecken“ nach 4 h am Strom (Akkustand am Strom nicht messbar)
     // Wecker
     uint8_t alarmOn = 0, alarmH = 7, alarmM = 0;
     uint8_t alarmDays = 0x1F; // Bit 0 Mo … Bit 6 So, 0 = einmalig

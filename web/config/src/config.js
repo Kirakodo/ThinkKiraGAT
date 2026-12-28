@@ -622,7 +622,7 @@ function pageKira() {
     if (new TextEncoder().encode(f.replies).length > 169) return toast("Schnellantworten: zusammen höchstens 169 Zeichen.", true);
     const [h, m] = alarmTime.value.split(":").map(Number);
     f.alarm = `${alarmOn.checked ? 1 : 0},${(h || 0) * 100 + (m || 0)},${f._days}`;
-    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage", ...(neu ? ["sosdelay", "sosrepeat", "soschan", "ledmask"] : [])].filter((x) => String(f[x]) !== String(state.kira[x])); // Stand jetzt, nicht beim Öffnen der Seite
+    const keys = ["lang", "lightoff", "beep", "replies", "soskey", "sostext", "leds", "alarm", "profile", "radio", "mapfollow", "nodeage", ...(neu ? ["sosdelay", "sosrepeat", "soschan", "ledmask"] : []), ...(k.battnote === undefined ? [] : ["battnote"])].filter((x) => String(f[x]) !== String(state.kira[x])); // Stand jetzt, nicht beim Öffnen der Seite
     if (!keys.length) return toast("Keine Änderungen.");
     for (const x of keys) {
       if (!(await kiraSpeichern(`kset|${x}=${f[x]}`))) return;
@@ -644,6 +644,7 @@ function pageKira() {
       row("LED-Hinweise (blau)", sel("leds", [[1, "an"], [0, "aus"]])),
       ...(neu ? [el("div", { class: "form-label small mb-0" }, "LED blinkt bei"), ...LED_WANN.map(ledSchalter)] : []),
       row("Energie", sel("profile", [[255, "Eigene Einstellungen"], [0, "Wandern (GPS 30 s)"], [1, "Basis (GPS 5 min)"], [2, "Nur Nachrichten (GPS aus)"], [3, "Maximal sparen (GPS und Bluetooth aus)"], [4, "Automatisch (GPS je nach Nutzung und Akku)"]])),
+      k.battnote === undefined ? null : row("Akku-Hinweis: nach 4 Stunden am Strom „bitte abstecken“ zeigen", sel("battnote", [[1, "an"], [0, "aus"]])),
       row("Karte folgt der Position", sel("mapfollow", [[0, "immer"], [1, "erst am Rand"], [2, "nie"]])),
       k.nodeage === undefined ? null : row("Knoten ausblenden nach (nicht gehört seit)", sel("nodeage", [[1, "1 Stunde"], [6, "6 Stunden"], [24, "24 Stunden"], [72, "3 Tagen"], [168, "7 Tagen"], [0, "nie"]])),
     ),
