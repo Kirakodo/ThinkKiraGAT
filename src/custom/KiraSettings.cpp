@@ -103,6 +103,8 @@ static bool parseLine(char *s)
         current.ledMask = (uint8_t)(atoi(val) & 63);
     else if (!strcmp(key, "leds"))
         current.leds = atoi(val) ? 1 : 0;
+    else if (!strcmp(key, "battnote"))
+        current.battNote = atoi(val) ? 1 : 0;
     else if (!strcmp(key, "profile"))
         current.profile = (uint8_t)atoi(val);
     else if (!strcmp(key, "arrive")) {
@@ -189,10 +191,10 @@ void settingsText(char *out, size_t n)
     snprintf(out, n,
              "radio=%s\nlang=%s\nlightoff=%u\nbeep=%u\nreplies=%s\nsoskey=%u\nsostext=%s\nleds=%u\nprofile=%u\nalarm=%u,%u,%u\n"
              "order=%s\npages=%s\nstart=%s\nbar=%s\nmapfollow=%u\narrive=%u\nnodeage=%u\nmqttmask=%u\n"
-             "sosdelay=%u\nsosrepeat=%u\nsoschan=%u\nledmask=%u\n",
+             "sosdelay=%u\nsosrepeat=%u\nsoschan=%u\nledmask=%u\nbattnote=%u\n",
              s.radioMode == RADIO_KIRA ? "kira" : "meshtastic", s.lang ? "en" : "de", s.lightOff, s.beep, s.replies, s.sosKey, s.sosText,
              s.leds, s.profile, s.alarmOn, s.alarmH * 100 + s.alarmM, s.alarmDays, s.order, s.pages, s.start, s.bar, s.mapFollow, s.arrive, s.nodeAge, s.mqttMask,
-             s.sosDelay, s.sosRepeat, s.sosChannel, s.ledMask);
+             s.sosDelay, s.sosRepeat, s.sosChannel, s.ledMask, s.battNote);
 }
 
 bool setSetting(const char *key, const char *val)

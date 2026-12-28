@@ -188,6 +188,8 @@ class Shell : private concurrency::OSThread
     uint16_t findSeen = 0;
     // LED und Schreib-Zweck
     uint32_t ledFlashUntil = 0, ledTrackAt = 0, ledBatAt = 0;
+    uint32_t pluggedAt = 0; // seit wann das Kabel steckt, 0 = nicht am Strom
+    bool battHinted = false;
     bool ledHadFix = false;
     int ledState = -1;
     bool editAlarm = false;
@@ -1286,6 +1288,8 @@ class Shell : private concurrency::OSThread
         items.push_back(b);
         snprintf(b, sizeof(b), "%s", L("Neustart / Aus", "Restart / Off"));
         items.push_back(b);
+        snprintf(b, sizeof(b), "%s: %s", L("Akku-Hinweis", "Battery hint"), settings().battNote ? L("nach 4 h", "after 4 h") : L("aus", "off"));
+        items.push_back(b);
     }
     std::string alarmText()
     {
@@ -1611,7 +1615,7 @@ class Shell : private concurrency::OSThread
     }
     void statusSelect()
     {
-        if (menuSel >= 10) { // Zurück
+        if (menuSel >= 11) { // Zurück
             view = V_PAGE;
             return;
         }
@@ -1658,7 +1662,29 @@ class Shell : private concurrency::OSThread
         case 9:
             openMenu(M_POWER, L("Neustart / Aus", "Restart / Off"), {L("Neu starten", "Restart"), L("Ausschalten", "Shut down"), L("Abbrechen", "Cancel")}, V_PAGE);
             break;
+        case 10:
+            settings().battNote = !settings().battNote;
+            saveSettings();
+            reopenSettings(10);
+            break;
         }
+    }
+    // Der Akkustand ist beim GAT am Strom nicht messbar, darum zählt die Zeit am Kabel. Einmal je Ladevorgang
+    void battHintTick(uint32_t now)
+    {
+        if (!powerStatus || !powerStatus->getHasUSB()) {
+            pluggedAt = 0;
+            battHinted = false;
+            return;
+        }
+        if (!pluggedAt)
+            pluggedAt = now | 1;
+        if (battHinted || !settings().battNote || sos != SOS_OFF || alarmRing || Throttle::isWithinTimespanMs(pluggedAt, 4 * 60 * 60 * 1000UL))
+            return;
+        battHinted = true;
+        lastInput = now;
+        setOn(true);
+        showToast(L("4 h am Strom: abstecken", "4 h on power: unplug"), 20000);
     }
 
     void sendSos()
@@ -2146,6 +2172,7 @@ class Shell : private concurrency::OSThread
         checkAlarm(now);
         checkFind(now);
         ledTick(now);
+        battHintTick(now);
         uint32_t off = lightOffMs();
         if (on && off && now - lastInput > off)
             setOn(false);
