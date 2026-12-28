@@ -24,6 +24,7 @@
 #include "airtime.h"
 #include "modules/NodeInfoModule.h"
 #include "main.h"
+#include "mesh/Throttle.h"
 #include "sleep.h"
 #include "KiraOled.h"
 #include <OLEDDisplayFonts.h>
